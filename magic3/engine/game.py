@@ -1,0 +1,953 @@
+"""The core engine. It knows the rules of Magic but no cards.
+
+The engine is a Python generator: it runs until a player must choose, pauses, and carries on with the answer.
+Every method written with `yield from` can pause this way.
+
+Every change goes through carry_out: write the plan on the whiteboard, let card rules edit it, then do what is left.
+"""
+import inspect
+import random
+import re
+from dataclasses import asdict, dataclass
+
+from ..importer.deck import card_key
+from . import announce, attachments, combat
+from .checks import CHECKS
+from .handlers import HANDLERS
+from .layers import characteristics
+from .rules import ClipsRules
+from .state import State, face_keywords
+from .whiteboard import Whiteboard
+
+NO_PRIORITY = {"untap", "cleanup"}
+STEPS = ["untap", "upkeep", "draw", "main-1", "begin-combat", "declare-attackers", "declare-blockers",
+         "first-strike-damage", "combat-damage", "end-combat",
+         "main-2", "end", "cleanup"]
+PHASES = {step: phase for phase, steps in {
+    "beginning": ["untap", "upkeep", "draw"], "main-1": ["main-1"], "main-2": ["main-2"], "ending": ["end", "cleanup"],
+    "combat": ["begin-combat", "declare-attackers", "declare-blockers", "first-strike-damage", "combat-damage",
+               "end-combat"]}.items() for step in steps}
+# These lines ask a player something or start a further step of an effect, so they wait for the rest of the plan.
+LAST = {"then", "choose", "choose-color", "offer", "offer-each", "cast"}
+BOTTOM = float("inf")  # more cards than any library holds
+BASIC_LAND_MANA = {"Plains": "W", "Island": "U", "Swamp": "B", "Mountain": "R", "Forest": "G"}
+COLORS = {"White": "W", "Blue": "U", "Black": "B", "Red": "R", "Green": "G"}
+HAND_SIZE = 7
+DID_FIELDS = ("action", "object", "player", "amount", "counters")
+NAP_LIMIT = 100
+COST_LINES = {"sacrifice": {"action": "sacrifice"}, "tap": {"action": "tap"}, "discard": {"action": "move", "to": "graveyard"},
+              "exile": {"action": "move", "to": "exile"}, "return": {"action": "move", "to": "hand"}}
+
+
+class IllegalAnswer(Exception):
+    """The answer was refused. The same decision stays open."""
+
+
+@dataclass
+class Option:
+    id: int
+    label: str
+    data: dict  # what the option means, for programs
+
+
+@dataclass
+class Decision:
+    id: int
+    player: int
+    kind: str
+    prompt: str
+    options: list
+
+    def to_json(self):
+        return asdict(self)
+
+
+def _change_cost(cost, change):
+    """More generic mana, or less but never below zero (rule 601.2f)."""
+    generic = max(sum(int(s) for s in cost if s.isdigit()) + change, 0)
+    return ([str(generic)] if generic else []) + [s for s in cost if not s.isdigit()]
+
+
+def _card_picture(obj):
+    face = obj.printed
+    return {"id": obj.id, "zone": obj.zone, "card": obj.key, "owner": obj.card.owner, "types": face["types"],
+            "subtypes": face["subtypes"], "supertypes": face["supertypes"], "mana-value": obj.mana_value,
+            "counters": dict(obj.counters), "suspended": obj.suspended}
+
+
+class Game:
+    """Create one, call start(), then answer game.decision until it is None."""
+
+    def __init__(self, decks, seed=0, rules=None, unsupported="uncastable"):
+        """unsupported: a card whose text has no rules is "uncastable", or is played as if its text were "blank"."""
+        self.random = random.Random(seed)
+        self.rules = rules or ClipsRules(decks)
+        self.unsupported = unsupported
+        self.board = Whiteboard()
+        self.state = State(len(decks))
+        self.decision = None
+        self.choices = []  # every option ID picked; with the seed, this replays the game
+        self.log = []  # everything that has happened
+        self.departed = {}  # permanents that just left, as they last were, for "when this dies" triggers
+        self.fighters = {}  # permanent ID -> what it is doing in combat
+        self.sources = {}  # permanent ID -> the mana abilities the player now choosing could use
+        self.plans = {}  # payments already worked out for those sources
+        self.resolving = {}  # the spell or ability whose instructions are being carried out
+        self._events = []  # what has happened but is not on the whiteboard yet
+        self._characteristics = {}
+        self._picture = {}  # key -> the whiteboard fact showing it
+        self._running = None
+        self._decisions = 0
+        for player, deck in enumerate(decks):
+            self.state.players[player].identity = [
+                color for color in "WUBRG" if any(color in deck["cards"][key]["colorIdentity"] for key in deck["commanders"])]
+            for key in deck["commanders"]:
+                self.state.add_card(player, key, deck["cards"][key], "command", commander=True)
+            for item in deck["main"]:
+                for _ in range(item["count"]):
+                    self.state.add_card(player, item["card"], deck["cards"][item["card"]], "library")
+
+    # --- Talking to players ---
+
+    def start(self):
+        self._running = self._play()
+        self._advance(None)
+
+    def answer(self, decision_id, option_id):
+        if self.decision is None or decision_id != self.decision.id:
+            raise IllegalAnswer("That decision is not open.")
+        if option_id not in range(len(self.decision.options)):
+            raise IllegalAnswer("That option was not offered.")
+        self.choices.append(option_id)
+        self._advance(option_id)
+
+    def _advance(self, option_id):
+        try:
+            self.decision = self._running.send(option_id)
+        except StopIteration:
+            self.decision = None
+
+    def ask(self, player, kind, prompt, options):
+        """Options are (label, data) pairs. Returns the data of the one picked."""
+        self._decisions += 1
+        picked = yield Decision(self._decisions, player, kind, prompt,
+                                [Option(i, label, data) for i, (label, data) in enumerate(options)])
+        return options[picked][1]
+
+    def ask_command_zone(self, obj):
+        choice = yield from self.ask(obj.card.owner, "command-zone", f"Where should {self.name(obj.id)} go?", [
+            ("Put it in the command zone", {"move": True}), ("Leave it", {"move": False})])
+        return choice["move"]
+
+    def ask_player(self, player, kind, prompt, players):
+        """Which of these players, without asking if there is only one."""
+        if len(players) == 1:
+            return players[0]
+        return (yield from self.ask(player, kind, prompt, [(f"Player {p}", {"player": p}) for p in players]))["player"]
+
+    def ask_color(self, player):
+        return (yield from self.ask(player, "color", "Choose a color.",
+                                    [(name, {"color": letter}) for name, letter in COLORS.items()]))["color"]
+
+    @property
+    def over(self):
+        left = len(self.state.turn_order())
+        return self.state.winner is not None or left == 0 or (left == 1 and len(self.state.players) > 1)
+
+    @property
+    def winner(self):
+        if self.state.winner is not None:
+            return self.state.winner
+        left = self.state.turn_order()
+        return left[0] if self.over and left else None
+
+    def name(self, object_id):
+        return self.state.objects[object_id].printed["name"]
+
+    def look(self, obj):
+        """A permanent's current characteristics, after continuous effects."""
+        return self._characteristics.get(obj.id) or characteristics(self.state, self.board.facts("effect"))[obj.id]
+
+    def picture_of(self, permanent):
+        """What card rules see. `left` marks one that has just gone, shown as it last was."""
+        return {**self.look(permanent), "counters": dict(permanent.counters), "left": False,
+                "protector": permanent.protector, "chosen-color": permanent.color, "token": permanent.card.token, **permanent.cast,
+                "attacking": None, "attacked": None, "blocking": None, "blocked": None, **self.fighters.get(permanent.id, {})}
+
+    # --- The whiteboard ---
+
+    def nap(self):
+        """Lets card rules edit the whiteboard until they have nothing more to do."""
+        for _ in range(NAP_LIMIT):
+            self._draw_picture()
+            if not self.rules.run(self.board):
+                return
+        raise RuntimeError("Card rules and the game picture keep changing each other and never settle.")
+
+    def carry_out(self, lines):
+        """Plans these lines, lets rules edit them, does what is left, then lets rules react. True if anything happened."""
+        before = len(self.log)
+        while True:
+            for line in lines:
+                self.board.post("todo", **line)
+            yield from self._edit_plan()
+            plan = self.board.facts("todo")
+            if not plan:
+                return len(self.log) > before
+            self.board.clear("todo")
+            now = [line for line in plan if line["action"] not in LAST] or plan[:1]
+            later = [line.fields for line in plan if line not in now]
+            lines = []
+            for line in now:
+                if line["action"] not in HANDLERS:
+                    raise ValueError(f"The engine can't carry out {line['action']!r}.")
+                if line.get("object") in self.state.zone("phased-out"):
+                    continue  # it is treated as though it doesn't exist (rule 702.26d)
+                result = HANDLERS[line["action"]](self, line)
+                if inspect.isgenerator(result):
+                    result = yield from result
+                lines += result or []
+            lines += later
+            self._react()
+
+    def happened(self, action, **details):
+        event = {"action": action, **details}
+        self._events.append(event)
+        self.log.append({"turn": self.state.turn, "step": self.state.step, **event})
+
+    def _react(self):
+        """Shows rules what happened and collects the triggers they post."""
+        for event in self._events:
+            self.board.post("happened", **event)
+        self._events = []
+        self.nap()
+        self.state.pending += [dict(t.fields) for t in self.board.facts("trigger-pending")]
+        for kind in ("trigger-pending", "happened"):
+            self.board.clear(kind)
+        self.departed = {}
+        self._draw_picture()
+
+    def _edit_plan(self):
+        """Naps until no replacement effect has a new change to propose (rule 616.1)."""
+        while True:
+            self.nap()
+            waiting = [(line, found) for line in self.board.facts("todo") if (found := self._proposals(line))]
+            if not waiting:
+                if (yield from self._ask_as_enters()):
+                    continue  # the line has changed, so rules look at it again
+                self.board.clear("proposal")
+                return
+            line, proposals = waiting[0]
+            chosen = yield from self._choose_proposal(line, proposals)
+            # Each effect gets one chance to change a line (rule 614.5).
+            used = [chosen] if chosen else proposals
+            if chosen and (yield from self._pays_to_avoid(line, chosen)):
+                chosen = None
+            considered = line.get("considered", []) + [p["key"] for p in used]
+            changes = dict(chosen["changes"]) if chosen else {}
+            if chosen and chosen["counters"]:
+                counters = line.get("counters") or {}
+                changes["counters"] = {**counters, **{k: counters.get(k, 0) + n for k, n in chosen["counters"].items()}}
+            self.board.change(line, considered=considered, **changes)
+            self.board.clear("proposal")
+
+    def _proposals(self, line):
+        found = [{"key": f"{p['rule']}:{p.get('source')}", "label": p["rule"], "changes": p.get("changes") or {},
+                  "counters": p.get("counters"),
+                  "optional": False, "life": p.get("unless-life"), "reveal": p.get("unless-reveal")}
+                 for p in self.board.facts("proposal") if p["line"] == line.id]
+        obj = self.state.objects.get(line.get("object"))
+        if "object" in line and (obj is None or obj.zone == "phased-out"):
+            return []  # it has already left, so there is nothing to change
+        if line["action"] == "move" and line["to"] in ("hand", "library") and obj.card.commander:
+            # Rule 903.9b. The engine proposes this one itself, because it is a rule of the format.
+            found.append({"key": "command-zone", "label": "Put it in the command zone",
+                          "changes": {"to": "command"}, "counters": None, "optional": True})
+        if line["action"] == "move" and line["to"] == "graveyard" and obj.exile_instead:
+            found.append({"key": "exile-instead", "label": "Exile it", "changes": {"to": "exile"},
+                          "counters": None, "optional": False})
+        return [p for p in found if p["key"] not in line.get("considered", [])]
+
+    def _ask_as_enters(self):
+        """What a player chooses as a permanent enters: what to enchant, for an Aura that wasn't cast, and any colour the
+        card asks for. True if a line changed."""
+        for line in self.board.facts("todo"):
+            obj = self.state.objects.get(line.get("object"))
+            if line["action"] != "move" or line["to"] != "battlefield" or obj is None:
+                continue
+            face = obj.card.data["faces"][line.get("face") or 0]
+            player = obj.card.owner if line.get("controller") is None else line["controller"]
+            if "Aura" in face["subtypes"] and not attachments.host_in(line):
+                hosts = attachments.hosts_as_enters(self, obj, card_key(face["name"]), player)
+                if hosts:
+                    host = hosts[0] if len(hosts) == 1 else (yield from self.ask(
+                        player, "enchant", f"What does {face['name']} enchant?",
+                        [(announce.describe(self, h), h) for h in hosts]))
+                    self.board.change(line, **attachments.as_line(host))
+                elif obj.zone == "stack":
+                    self.board.change(line, to="graveyard")
+                else:
+                    self.board.erase(line)  # it stays where it is (rule 303.4g)
+                return True
+            if self.rules.stated("enters-choosing", card_key(face["name"])) and "color" not in line:
+                self.board.change(line, color=(yield from self.ask_color(player)))
+                return True
+        return False
+
+    def _choose_proposal(self, line, proposals):
+        may_decline = all(p["optional"] for p in proposals)
+        if len(proposals) == 1 and not may_decline:
+            return proposals[0]
+        options = [(p["label"], p) for p in proposals] + [("Leave it", None)] * may_decline
+        return (yield from self.ask(self._affected_player(line), "replacement",
+                                    f"Which change applies to {line['action']}?", options))
+
+    def _pays_to_avoid(self, line, proposal):
+        """For "you may pay 2 life" or "you may reveal a card", as a land enters. If they do, nothing is changed."""
+        player = self._affected_player(line)
+        options = []
+        if (life := proposal.get("life")) and self.can_pay_life(player, life):
+            options.append((f"Pay {life} life", {"life": life}))
+        if types := proposal.get("reveal"):
+            options += [(f"Reveal {self.name(id)}", {"reveal": id}) for id in self.state.zone("hand", player)
+                        if set(types) & set(self.state.objects[id].printed["subtypes"])]
+        if not options:
+            return False
+        name = self.name(line["object"])
+        paid = yield from self.ask(player, "as-enters", f"How does {name} enter?", [*options, ("Enter tapped", {})])
+        if "life" in paid:  # part of the same plan, because a plan is already under way
+            self.board.post("todo", action="lose-life", player=player, amount=life)
+        elif paid:
+            self.happened("reveal", player=player, object=paid["reveal"], card=self.state.objects[paid["reveal"]].key)
+        return bool(paid)
+
+    def can_pay_life(self, player, amount):
+        """Life that can't change can't be paid (rule 119.8). Rules say so with a life-cant-change note."""
+        return amount == 0 or self.state.players[player].life >= amount and not any(
+            note["name"] == "life-cant-change" and note["data"] == [player] for note in self.board.facts("note"))
+
+    def _affected_player(self, line):
+        obj = self.state.objects.get(line.get("object"))
+        if obj is None:
+            return line["player"]
+        return self.look(obj)["controller"] if obj.zone == "battlefield" else obj.card.owner
+
+    def _draw_picture(self):
+        """Brings the whiteboard's picture of the game up to date, touching only what changed."""
+        state, board = self.state, self.board
+        battlefield = set(state.zone("battlefield"))
+        for effect in board.facts("effect"):
+            if effect["duration"] == "source" and effect["source"] not in battlefield:
+                board.erase(effect)
+        before, self._characteristics = self._characteristics, characteristics(state, board.facts("effect"))
+        for id, seen in self._characteristics.items():
+            if id in before and before[id]["controller"] != seen["controller"]:
+                state.objects[id].ready = False  # its new controller hasn't had it since their turn began (rule 302.6)
+        self.fighters = combat.fighters(self) if state.attacks else {}
+        wanted = {("turn", 0): {"number": state.turn, "active": state.active, "step": state.step,
+                                "priority": state.priority}}
+        for id, seen in self._characteristics.items():
+            wanted["permanent", id] = self.picture_of(state.objects[id])
+        for id, seen in self.departed.items():
+            wanted["permanent", id] = seen
+        for p in state.players:
+            if not p.lost:
+                wanted["player", p.id] = {"id": p.id, "life": p.life, "poison": p.poison,
+                                          "hand": len(state.zone("hand", p.id)),
+                                          "library": len(state.library(p.id)), "identity": p.identity,
+                                          "spells": p.spells}
+        for id in state.zone("stack"):
+            obj = state.objects[id]
+            targets = obj.choices.get("targets", [])
+            wanted["stack-item", id] = {
+                "id": id, "card": obj.card and obj.key, "controller": obj.controller, "targets": len(targets),
+                "target-objects": [t["object"] for t in targets if "object" in t],
+                "target-players": [t["player"] for t in targets if "player" in t]}
+            wanted["stack-item", id].update(
+                {"types": obj.printed["types"], "colors": obj.printed["colors"], "keywords": obj.keywords,
+                 "mana-value": obj.mana_value} if obj.card else {"ability": obj.ability["ability"]})
+        for id in state.zone("phased-out"):
+            wanted["phased-out", id] = {"id": id}
+        for zone in [state.zone("exile"), *(state.zone("graveyard", p.id) for p in state.players)]:
+            for id in zone:
+                wanted["zone-card", id] = _card_picture(state.objects[id])
+        for line in board.facts("todo"):
+            obj = state.objects.get(line.get("object"))
+            if line["action"] == "move" and line["to"] == "battlefield" and obj:
+                controller = line.get("controller")
+                wanted["entering", line.id] = {
+                    "line": line.id, "object": obj.id, "round": len(line.get("considered") or []),
+                    "card": card_key(obj.card.data["faces"][line.get("face") or 0]["name"]),
+                    "controller": obj.card.owner if controller is None else controller,
+                    **(obj.how_cast() if obj.zone == "stack" else {})}
+        for key, fact in list(self._picture.items()):
+            if key not in wanted:
+                board.erase(self._picture.pop(key))
+            elif fact.fields != wanted[key]:
+                board.change(fact, **wanted[key])
+        for key, fields in wanted.items():
+            if key not in self._picture:
+                self._picture[key] = board.post(key[0], **fields)
+
+    # --- Turns ---
+
+    def _play(self):
+        self.state.active = self.state.regular = self.random.randrange(len(self.state.players))
+        yield from self._opening_hands()
+        while not self.over:
+            yield from self._take_turn()
+            if not self.over:
+                self._pass_the_turn()
+
+    def _pass_the_turn(self):
+        """Extra turns come first, the latest one created before the others (rule 500.7)."""
+        state = self.state
+        while True:
+            if state.extra_turns:
+                player = state.extra_turns.pop()
+                if state.players[player].lost:
+                    continue
+            else:
+                player = state.regular = state.turn_order((state.regular + 1) % len(state.players))[0]
+            if not self._skips(player, "turn"):
+                state.active = player
+                return
+
+    def _skips(self, player, part):
+        """True if this player's next turn, phase or step of this kind is to be skipped. Uses up one skip."""
+        skipped = self.state.skips[player, part] > 0
+        self.state.skips[player, part] -= skipped
+        return skipped
+
+    def _active_lost(self):
+        return self.state.players[self.state.active].lost
+
+    def _opening_hands(self):
+        """London mulligan (rule 103.5). The first is free in a multiplayer game."""
+        for p in self.state.turn_order():
+            self.random.shuffle(self.state.library(p))
+            self._deal(p)
+        deciding, taken = self.state.turn_order(), 0
+        while deciding:
+            to_bottom = max(taken - (len(self.state.players) > 1), 0)
+            again = []
+            for p in deciding:
+                options = [("Mulligan", {"keep": False})] * (to_bottom < HAND_SIZE) + [("Keep", {"keep": True})]
+                if not (yield from self.ask(p, "mulligan", f"Mulligans taken: {taken}. Keep this hand?", options))["keep"]:
+                    again.append(p)
+                    continue
+                for _ in range(to_bottom):
+                    card = yield from self._ask_card_in_hand(p, "bottom", "Put a card on the bottom of your library.")
+                    self.state.move(card, "library", below=BOTTOM)
+            for p in again:
+                for id in list(self.state.zone("hand", p)):
+                    self.state.move(self.state.objects[id], "library")
+                self.random.shuffle(self.state.library(p))
+                self._deal(p)
+            deciding, taken = again, taken + 1
+
+    def _deal(self, player):
+        for _ in range(min(HAND_SIZE, len(self.state.library(player)))):
+            self.state.move(self.state.objects[self.state.library(player)[-1]], "hand")
+
+    def _ask_card_in_hand(self, player, kind, prompt):
+        options = [(self.name(id), {"object": id}) for id in self.state.zone("hand", player)]
+        return self.state.objects[(yield from self.ask(player, kind, prompt, options))["object"]]
+
+    def _take_turn(self):
+        state = self.state
+        state.turn += 1
+        for p in state.players:
+            p.lands_played = p.draws = p.spells = 0
+        state.resolved.clear()
+        state.last_known.clear()
+        self.expire("next-turn", state.active)
+        for obj in state.permanents():
+            obj.ready = obj.ready or self.look(obj)["controller"] == state.active
+        state.steps, state.ending = list(STEPS), False
+        yield from self._play_steps()
+
+    def _play_steps(self):
+        """Plays state.steps, which effects may change along the way."""
+        state, phase, fighting = self.state, None, False
+        while state.steps and not self.over:
+            step = state.steps.pop(0)
+            if PHASES[step] != phase or step == "begin-combat":
+                phase, fighting = PHASES[step], False
+                state.attacks, state.struck_first = {}, set()  # creatures leave combat (rule 511.3)
+                if self._skips(state.active, phase):
+                    while state.steps and PHASES[state.steps[0]] == phase and state.steps[0] != "begin-combat":
+                        state.steps.pop(0)
+                    continue
+            if self._skips(state.active, step):
+                continue
+            if step in ("declare-blockers", "first-strike-damage", "combat-damage") and not fighting:
+                continue  # nothing attacked (rule 508.8)
+            if step == "first-strike-damage" and not combat.any_strike_first(self):
+                continue
+            if step == "draw" and state.turn == 1 and len(state.players) == 2:
+                continue  # rule 103.8a
+            state.step = step
+            state.ending = state.ending and step != "cleanup"
+            self.happened("begin-step", step=step, player=state.active)
+            self._react()
+            if step == "untap":
+                if state.zone("phased-out"):
+                    yield from self.carry_out([{"action": "phase-in", "player": state.active}])
+                yield from self.carry_out([{"action": "untap", "object": o.id} for o in state.permanents()
+                                           if o.tapped and self.look(o)["controller"] == state.active])
+            elif step == "draw" and not self._active_lost():
+                yield from self.carry_out([{"action": "draw", "player": state.active, "count": 1}])
+            elif step == "main-1":  # rule 505.4
+                yield from self.carry_out([{"action": "add-counters", "object": o.id, "counters": {"lore": 1}}
+                                           for o in state.permanents() if "Saga" in self.look(o)["subtypes"]
+                                           and self.look(o)["controller"] == state.active])
+            elif step == "declare-attackers":
+                fighting = yield from combat.declare_attackers(self)
+            elif step == "declare-blockers":
+                yield from combat.declare_blockers(self)
+            elif step in ("first-strike-damage", "combat-damage"):
+                yield from combat.deal_damage(self, first=step == "first-strike-damage")
+            elif step == "cleanup":
+                yield from self._clean_up()
+            if step not in NO_PRIORITY:
+                yield from self.priority()
+            self._empty_pools()
+
+    def _clean_up(self):
+        while not self.over:
+            if not self._active_lost():
+                yield from self._discard_to_hand_size()
+            yield from self.carry_out([{"action": "end-turn"}])
+            if not (yield from self.settle()):
+                return
+            yield from self.priority()  # something happened, so players may act and cleanup repeats (rule 514.3a)
+            self._empty_pools()
+
+    def _discard_to_hand_size(self):
+        """All the cards are chosen first and discarded together (rule 514.1)."""
+        player = self.state.active
+        hand = list(self.state.zone("hand", player))
+        if len(hand) <= HAND_SIZE or "hand-size" in self._allowances(player):
+            return
+        chosen = []
+        while len(hand) > HAND_SIZE:
+            pick = yield from self.ask(player, "discard", "Discard to seven cards.",
+                                       [(self.name(id), {"object": id}) for id in hand])
+            hand.remove(pick["object"])
+            chosen.append(pick["object"])
+        yield from self.carry_out([{"action": "move", "object": id, "to": "graveyard"} for id in chosen])
+
+    def expire(self, duration, player=None):
+        """Ends what lasted only this long: "turn", "next-turn" for one player, or "choice"."""
+        for kind in ("effect", "note", "permit", "prevention"):
+            for fact in self.board.facts(kind):
+                if fact.get("duration") == duration and (player is None or fact.get("player") == player):
+                    self.board.erase(fact)
+
+    def _empty_pools(self):
+        for p in self.state.players:
+            p.mana_lost += len(p.pool)
+            p.pool = []
+
+    # --- Priority and the stack ---
+
+    def priority(self):
+        """Players act or pass in turn until all pass with the stack empty (rule 117)."""
+        state, player, passes = self.state, self.state.active, 0
+        while True:
+            yield from self.settle()
+            order = state.turn_order(player)
+            if self.over or state.ending:
+                break  # an effect has ended the turn, so nobody gets priority (rule 724.1)
+            player = order[0]  # the next player, if this one has just lost
+            state.priority = player
+            options = [("Pass", {"action": "pass"})] + [(self.label(a), a) for a in self.available_actions(player)]
+            action = yield from self.ask(player, "priority", f"Turn {state.turn}, {state.step}.", options)
+            if action["action"] != "pass":
+                yield from self._take_action(action)
+                passes = 0
+                continue
+            passes += 1
+            if passes < len(order):
+                player = order[1]
+            elif state.zone("stack"):
+                yield from self.resolve_top()
+                player, passes = state.active, 0
+            else:
+                break
+        state.priority = None
+
+    def settle(self):
+        """State-based actions, then waiting triggers, until neither has more to do. True if anything changed."""
+        changed = False
+        while not self.over:
+            lines = [line for check in CHECKS for line in check(self)]
+            # Rules may erase every line, as indestructible does. Then nothing happened and we stop.
+            if lines and (yield from self.carry_out(lines)):
+                changed = True
+            elif self.state.pending:
+                yield from self._stack_triggers()
+                changed = True
+            else:
+                break
+        return changed
+
+    def _stack_triggers(self):
+        """The active player's triggers go on first, so they resolve last (rule 603.3b)."""
+        pending, self.state.pending = self.state.pending, []
+        for player in self.state.turn_order():
+            mine = [t for t in pending if t["controller"] == player]
+            while mine:
+                chosen = mine[0]
+                if len(mine) > 1:
+                    chosen = yield from self.ask(player, "order-triggers", "Which goes on the stack next?",
+                                                 [(t["ability"], t) for t in mine])
+                mine.remove(chosen)
+                choices = yield from announce.announce_trigger(self, player, chosen)
+                if choices is None:
+                    continue
+                obj = self.state.add_ability(player, chosen)
+                obj.choices = choices
+                self.happened("trigger", ability=chosen["ability"], player=player)
+                self.report_targets(obj)
+        self._react()
+
+    def report_targets(self, obj, targets=None):
+        """Lets rules notice that something became a target, as ward does."""
+        for target in obj.choices.get("targets", []) if targets is None else targets:
+            self.happened("become-target", source=obj.id, by=obj.controller,
+                          **{k: target[k] for k in ("object", "player") if k in target})
+
+    def resolve_top(self):
+        state = self.state
+        obj = state.objects[state.zone("stack")[-1]]
+        targets = obj.choices.get("targets", [])
+        if targets:
+            legal = announce.legal_targets(self, obj)
+            if not legal:  # rule 608.2b
+                self.happened("fizzle", object=obj.id, card=obj.card and obj.key)
+                yield from self._leave_stack(obj)
+                return
+            targets = legal
+        if obj.card and not {"Instant", "Sorcery"} & set(obj.printed["types"]):
+            aura = "Aura" in obj.printed["subtypes"] and targets
+            yield from self.carry_out([{"action": "move", "object": obj.id, "to": "battlefield",
+                                        "controller": obj.controller, "face": obj.face,
+                                        **(attachments.as_line(targets[0]) if aura else {})}])
+            if (new := state.objects.get(state.became.get(obj.id))) and new.zone == "battlefield":
+                new.granted = obj.granted
+            return
+        about = {**announce.about_stack_object(obj), "object": obj.id,
+                 **{k: obj.choices.get(k) for k in ("modes", "x", "paid", "paid-with", "from", "promised")},
+                 "since": len(self.log),
+                 "targets": targets}
+        key = about["source"], about["ability"]
+        state.resolved[key] += 1
+        yield from self.follow_rules({**about, "nth": state.resolved[key]})
+        if obj.id in state.objects:
+            yield from self._leave_stack(obj)
+
+    def _leave_stack(self, obj):
+        if obj.card:
+            yield from self.carry_out([{"action": "move", "object": obj.id, "to": "graveyard"}])
+        else:
+            self.state.remove(obj)
+            self._react()
+
+    def follow_rules(self, about):
+        """Carries out what card rules say this spell or ability does."""
+        known = self.state.last_known
+        self.departed = {id: known[id] for id in (about.get("about"), *(about.get("paid-with") or [])) if id in known}
+        self._draw_picture()
+        self.departed = {}
+        fields = {k: v for k, v in about.items() if k not in ("targets", "chosen", "since") and v is not None}
+        posted = [self.board.post("resolving", **fields, timestamp=self.state.next_timestamp())]
+        for kind, picks in (("target", about.get("targets")), ("chosen", about.get("chosen"))):
+            posted += [self.board.post(kind, **{k: v for k, v in pick.items() if v is not None}) for pick in picks or []]
+        since = about.get("since", len(self.log))
+        posted += [self.board.post("did", id=n, **{k: event[k] for k in DID_FIELDS if event.get(k) is not None})
+                   for n, event in enumerate(self.log[since:])]
+        # One run, not a whole nap: a rule must not match again because its own effect changed the picture.
+        self.rules.run(self.board)
+        for fact in posted:
+            self.board.erase(fact)
+        outer, self.resolving = self.resolving, about
+        yield from self.carry_out([])
+        self.resolving = outer
+
+    # --- What a player may do ---
+
+    def available_actions(self, player):
+        """Lists the plays the rules of Magic allow, lets card rules edit the list, then drops what can't be done."""
+        self.state.priority = player
+        return sorted(self.find_actions(player), key=lambda a: a["action"] != "mana")
+
+    def find_actions(self, player, free=None, face=None):
+        """What a player may do now. `free` lists cards to offer instead of the usual ones, as spells that cost no
+        mana and ignore timing, and `face` picks a side of them. Afterwards self.sources holds the mana abilities they could use."""
+        state, board = self.state, self.board
+        self._draw_picture()
+        choosing = board.post("choosing", player=player)
+        self.nap()
+        limits = self._read_allowances(player)
+        for obj in state.permanents():
+            seen = self.look(obj)
+            mana = [[BASIC_LAND_MANA[t]] for t in seen["subtypes"] if t in BASIC_LAND_MANA]
+            if mana and "Land" in seen["types"] and seen["controller"] == player:
+                board.post("action", action="mana", player=player, object=obj.id, card=obj.key, tap=True, adds=mana)
+        own_main = player == state.active and state.step in ("main-1", "main-2") and not state.zone("stack")
+        timely = own_main or "flash" in limits
+        if free is None:
+            may_play_land = own_main and state.players[player].lands_played < 1 + limits.get("lands", 0)
+            for zone in ("hand", "command"):
+                for id in state.zone(zone, player):
+                    self._offer_card(state.objects[id], player, timely, may_play_land)
+                    if zone == "hand" and "free-spells" in limits:
+                        self._offer_card(state.objects[id], player, timely, free=True)
+            for id in state.zone("hand", player):
+                self._offer_hand_abilities(state.objects[id], player)
+            for obj in state.permanents():
+                self._offer_loyalty_abilities(obj, player)
+            for id in state.zone("exile"):
+                obj = state.objects[id]
+                if obj.foretold is not None and obj.foretold < state.turn and obj.card.owner == player:
+                    self._offer_card(obj, player, timely, foretold=True)
+            for permit in board.facts("permit"):
+                obj = state.objects.get(permit["object"])
+                if obj is None:
+                    board.erase(permit)
+                elif permit["player"] == player:
+                    self._offer_card(obj, player, timely, permit=permit)
+        else:
+            for obj in free:
+                self._offer_card(obj, player, True, free=True, face=face)
+        self.nap()
+        board.erase(choosing)
+        found = [dict(a.fields) for a in board.facts("action")
+                 if self._can_tap(a) and (own_main or a.get("speed") != "sorcery")]
+        discount = sum(change["amount"] for change in board.facts("cost-change") if change["player"] == player)
+        for kind in ("action", "cost-change"):
+            board.clear(kind)
+        self.expire("choice")
+
+        found.sort(key=lambda a: "ability" in a)  # plain mana first, before any with a side effect such as damage
+        self.sources, self.plans = {}, {}
+        for a in found:
+            if a["action"] == "mana" and "pay-with" not in a:  # those are used only if the player chooses to
+                self.sources.setdefault(a["object"], []).append(a)
+            elif a["action"] == "cast" and discount:
+                a["cost"] = _change_cost(a.get("cost", []), discount)
+        if free is not None:
+            found = [a for a in found if a["action"] == "cast"]
+        return announce.possible(self, found)
+
+    def _allowances(self, player):
+        choosing = self.board.post("choosing", player=player)
+        self.nap()
+        self.board.erase(choosing)
+        for kind in ("action", "cost-change"):
+            self.board.clear(kind)
+        self.expire("choice")
+        return self._read_allowances(player)
+
+    def _read_allowances(self, player):
+        limits = {}
+        for fact in self.board.facts("allowance"):
+            if fact["player"] == player:
+                limits[fact["what"]] = limits.get(fact["what"], 0) + fact.get("amount", 1)
+        self.board.clear("allowance")
+        return limits
+
+    def _offer_card(self, obj, player, timely, may_play_land=False, permit=None, free=False, face=None,
+                    foretold=False):
+        """timely: whether a sorcery could be cast now, or this player's spells have flash."""
+        data = obj.card.data
+        sides = range(len(data["faces"]) if data["layout"] == "modal_dfc" else 1) if face is None else [face]
+        for face_number in sides:
+            face = data["faces"][face_number]
+            offer = {"player": player, "object": obj.id, "card": card_key(face["name"]), "face": face_number,
+                     "from": obj.zone}
+            if not self._has_rules(face):
+                continue
+            if "Land" in face["types"]:
+                if may_play_land and obj.zone == "hand":
+                    self.board.post("action", action="play-land", **offer)
+            elif (face["manaCost"] or free) and (timely or "Instant" in face["types"] or "Flash" in face_keywords(data, face_number)):
+                if permit:
+                    offer.update({k: permit[k] for k in ("exile", "permit") if k in permit})
+                if free:
+                    offer["free"] = True
+                # Additional costs apply however the spell is cast (rule 118.9d).
+                must = self.rules.stated("cast-cost", offer["card"])
+                extra = [symbol for cost in must for symbol in cost.get("cost", [])]
+                pay_with = [name for cost in [permit or {}, *must] for name in cost.get("pay-with") or []]
+                if obj.zone == "command" and (casts := self.state.players[player].commander_casts[obj.card.id]):
+                    extra.append(str(2 * casts))
+                if foretold:
+                    for option in self.rules.stated("foretell", offer["card"]):
+                        self._offer_cast(offer, option["cost"] + extra, pay_with, paid="foretold")
+                    continue
+                cost = [] if free else list(face["manaCost"]["symbols"])
+                self._offer_cast(offer, cost + extra, pay_with)
+                for option in self.rules.stated("cast-option", offer["card"]):
+                    if option.get("instead") and free:
+                        continue  # only one alternative cost can apply (rule 118.9a)
+                    if option.get("gift") and len(self.state.turn_order()) < 2:
+                        continue
+                    price = option.get("cost", []) if option.get("instead") else cost + option.get("cost", [])
+                    self._offer_cast(offer, price + extra, pay_with + option.get("pay-with", []), paid=option["name"],
+                                     **({"gift": option["gift"]} if "gift" in option else {}))
+
+    def _offer_cast(self, offer, cost, pay_with, **how):
+        self.board.post("action", action="cast", cost=cost, **offer, **how, **({"pay-with": pay_with} if pay_with else {}))
+
+    def _offer_hand_abilities(self, obj, player):
+        if not self._has_rules(obj.printed):
+            return
+        if player == self.state.active and self.rules.stated("foretell", obj.key):
+            self.board.post("action", action="foretell", player=player, object=obj.id, card=obj.key, cost=["2"])
+        for ability in self.rules.stated("hand-ability", obj.key):
+            self.board.post("action", action="activate", player=player, object=obj.id, card=obj.key,
+                            ability=ability["does"], cost=ability.get("cost", []), discard=True,
+                            **({"pay-with": ability["pay-with"]} if "pay-with" in ability else {}))
+
+    def _offer_loyalty_abilities(self, obj, player):
+        """One a turn for each planeswalker, whenever a sorcery could be cast (rule 606.3)."""
+        seen = self.look(obj)
+        if "Planeswalker" in seen["types"] and seen["controller"] == player and obj.loyalty_turn != self.state.turn:
+            for ability in self.rules.stated("loyalty-ability", seen["card"]):
+                if ability["loyalty"] == "-X" or obj.counters["loyalty"] >= -ability["loyalty"]:
+                    self.board.post("action", action="activate", player=player, object=obj.id, card=obj.key,
+                                    ability=ability["does"], loyalty=ability["loyalty"], speed="sorcery")
+
+    def _has_rules(self, face):
+        text = re.sub(r"\([^)]*\)", "", face["oracleText"]).strip()  # reminder text has no effect
+        return not text or self.unsupported == "blank" or self.rules.covers(card_key(face["name"]))
+
+    def _can_tap(self, action):
+        if not action.get("tap"):
+            return True
+        obj = self.state.objects[action["object"]]
+        seen = self.look(obj)
+        return not obj.tapped and (obj.ready or "Creature" not in seen["types"] or "haste" in seen["keywords"])
+
+    def label(self, action):
+        obj = self.state.objects[action["object"]]
+        name = obj.card.data["faces"][action.get("face", obj.face)]["name"]
+        cost = "".join(f"{{{s}}}" for s in action.get("cost", []))
+        mana = " or ".join("".join(f"{{{m}}}" for m in option) for option in action.get("adds", []))
+        how = " for free" * bool(action.get("free")) + (f" ({action['paid']})" if "paid" in action else "")
+        if "pay-with" in action:
+            cost += " with " + " and ".join(action["pay-with"])
+        if "loyalty" in action:
+            cost = "[-X]" if action["loyalty"] == "-X" else f"[{action['loyalty']:+d}]"
+        return {"foretell": f"Foretell {name} {cost}", "mana": f"Tap {name} for {mana}" + f", paying {cost}" * bool(cost),
+                "play-land": f"Play {name}", "cast": f"Cast {name}{how} {cost}",
+                "activate": f"Activate {name} {cost}"}[action["action"]]
+
+    def _take_action(self, action):
+        player, state = action["player"], self.state
+        if action["action"] == "mana":
+            mana = action["adds"][0]
+            if len(action["adds"]) > 1:
+                options = [("Add " + "".join(m), {"mana": m}) for m in action["adds"]]
+                mana = (yield from self.ask(player, "mana", "Which mana?", options))["mana"]
+            if action.get("cost") or action.get("pay-with"):
+                yield from self.pay(player, (yield from announce.pay_for_mana(self, action)))
+            yield from self._use_mana_ability(action, mana)
+        elif action["action"] == "play-land":
+            state.players[player].lands_played += 1
+            yield from self.carry_out([{"action": "move", "object": action["object"], "to": "battlefield",
+                                        "controller": player, "face": action["face"]}])
+        elif action["action"] == "cast":
+            yield from self.cast(action)
+        elif action["action"] == "foretell":  # it doesn't use the stack (rule 702.143b)
+            yield from self.pay(player, announce.payments(self, action, action["cost"])[0])
+            yield from self.carry_out([{"action": "move", "object": action["object"], "to": "exile"}])
+            if card := state.objects.get(state.became.get(action["object"])):
+                card.foretold = state.turn
+        else:
+            yield from self._activate(action)
+
+    def _activate(self, action):
+        """The ability goes on the stack before its cost is paid (rule 602.2)."""
+        player, source = action["player"], action["object"]
+        obj = self.state.add_ability(player, {"ability": action["ability"], "source": source})
+        payment = yield from announce.announce(self, action, obj)
+        if action.get("tap"):
+            yield from self.carry_out([{"action": "tap", "object": source}])
+        yield from self.pay(player, payment)
+        if "loyalty" in action:
+            change = -obj.choices["x"] if action["loyalty"] == "-X" else action["loyalty"]
+            self.state.objects[source].loyalty_turn = self.state.turn
+            yield from self.carry_out([{"action": "add-counters", "object": source,
+                                        "counters": {"loyalty": change}}])
+        if action.get("to-hand"):
+            yield from self.carry_out([{"action": "move", "object": source, "to": "hand"}])
+        if action.get("sacrifice"):
+            yield from self.carry_out([{"action": "sacrifice", "object": source}])
+        if action.get("discard"):
+            yield from self.carry_out([{"action": "move", "object": source, "to": "graveyard"}])
+        self.happened("activate", player=player, ability=action["ability"], object=source, card=action["card"])
+        self.report_targets(obj)
+        self._react()
+
+    def cast(self, action):
+        """The spell goes on the stack, its choices are made, and then its cost is paid (rule 601.2)."""
+        player, old = action["player"], self.state.objects[action["object"]]
+        yield from self.carry_out([{"action": "move", "object": old.id, "to": "stack", "controller": player,
+                                    "face": action["face"]}])
+        spell = self.state.objects.get(self.state.became.get(old.id))
+        if spell is None or spell.zone != "stack":
+            return  # a rule erased or changed the plan
+        payment = yield from announce.announce(self, action, spell)
+        spell.exile_instead = action.get("exile", False)
+        spell.granted = action.get("granted", [])
+        spell.choices["from"] = old.zone
+        if action.get("gift"):
+            spell.choices["promised"] = yield from self.ask_player(
+                player, "gift", "Who is promised the gift?", self.state.turn_order(player)[1:])
+        yield from self.pay(player, payment)
+        if old.zone == "command":
+            self.state.players[player].commander_casts[spell.card.id] += 1
+        self.state.players[player].spells += 1
+        self.happened("cast", player=player, object=spell.id, card=spell.key, source=action.get("permit"))
+        self.report_targets(spell)
+        self._react()
+
+    def pay(self, player, payment):
+        """Uses the mana abilities in the payment's order, then spends the mana, life and objects."""
+        pool = self.state.players[player].pool
+        for step in payment["steps"]:
+            ability = step["ability"]
+            for mana in step["spend"]:
+                pool.remove(mana)
+            if ability["action"] == "waterbend":  # tapping pays for {1} directly, without making mana
+                yield from self.carry_out([{"action": "tap", "object": ability["object"]}])
+            else:
+                yield from self._use_mana_ability(ability, step["mana"])
+        for mana in payment["spend"]:
+            if mana != "waterbend":
+                pool.remove(mana)
+                self.state.players[player].mana_spent += 1
+        if payment.get("life"):
+            yield from self.carry_out([{"action": "lose-life", "player": player, "amount": payment["life"]}])
+        if payment.get("objects"):
+            yield from self.carry_out([{**COST_LINES[does], "object": id} for does, id in payment["objects"]])
+
+    def _use_mana_ability(self, ability, mana):
+        """Mana abilities don't use the stack (rule 605.3b)."""
+        if ability.get("tap"):
+            yield from self.carry_out([{"action": "tap", "object": ability["object"]}])
+        if ability.get("sacrifice"):
+            yield from self.carry_out([{"action": "sacrifice", "object": ability["object"]}])
+        yield from self.carry_out([{"action": "add-mana", "player": ability["player"], "mana": mana,
+                                    "source": ability["object"]}])
+        if ability.get("ability"):  # it also does something else, such as deal damage
+            yield from self.follow_rules({"ability": ability["ability"], "source": ability["object"],
+                                          "controller": ability["player"]})
+        # Mana abilities this triggered don't use the stack either (rule 605.4a).
+        while trigger := next((t for t in self.state.pending if t.get("mana")), None):
+            self.state.pending.remove(trigger)
+            yield from self.follow_rules({k: v for k, v in trigger.items() if k != "mana"})

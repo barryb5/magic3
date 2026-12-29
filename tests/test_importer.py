@@ -1,0 +1,265 @@
+import copy
+import json
+import unittest
+from pathlib import Path
+
+from magic3.importer.cards import convert_card
+from magic3.importer.deck import CardsNotFound, build_deck, check_deck
+from magic3.importer.scryfall import Scryfall
+from magic3.importer.sources import (
+    Decklist, DecklistError, Entry, archidekt_deck_id, parse_archidekt, parse_text)
+
+FIXTURES = Path(__file__).parent / "fixtures"
+CARDS = json.loads((FIXTURES / "scryfall_cards.json").read_text())
+ARCHIDEKT = json.loads((FIXTURES / "archidekt_deck.json").read_text())
+
+
+def summary(decklist):
+    return sorted((e.role, e.count, e.name) for e in decklist.entries)
+
+
+class ArchidektTest(unittest.TestCase):
+    def test_deck_id_from_link(self):
+        for url in ("https://archidekt.com/decks/28976564/apology_tour_deck",
+                    "https://www.archidekt.com/decks/28976564",
+                    "archidekt.com/decks/28976564/x?view=table#main"):
+            self.assertEqual(archidekt_deck_id(url), 28976564, url)
+
+    def test_other_links_are_not_archidekt(self):
+        for url in ("https://moxfield.com/decks/123", "deck.txt",
+                    "https://example.com/?u=archidekt.com/decks/123"):
+            self.assertIsNone(archidekt_deck_id(url), url)
+
+    def test_first_category_decides_whether_a_card_is_in_the_deck(self):
+        # Giant Killer is ["Maybeboard", "Removal"]: the second category must not count.
+        deck = parse_archidekt(ARCHIDEKT)
+        self.assertEqual(deck.name, "apology tour deck")
+        self.assertEqual(summary(deck), [
+            ("commander", 1, "Ms. Bumbleflower"), ("main", 1, "Aetherspouts"), ("main", 2, "Island")])
+        self.assertEqual(deck.skipped, 2)
+
+    def test_entries_carry_the_scryfall_id(self):
+        ids = {e.name: e.scryfall_id for e in parse_archidekt(ARCHIDEKT).entries}
+        self.assertEqual(ids["Aetherspouts"], "b5cb6da6-d43b-4ad1-bb77-9eeb6d15240c")
+
+    def test_entries_keep_their_categories(self):
+        entries = {e.name: e.categories for e in parse_archidekt(ARCHIDEKT).entries}
+        self.assertEqual(entries["Aetherspouts"], ["Protection", "Boardwipes"])
+
+    def test_custom_cards_are_reported(self):
+        data = {**ARCHIDEKT, "customCards": [{"name": "Homebrew"}]}
+        self.assertEqual(len(parse_archidekt(data).warnings), 1)
+
+
+class TextTest(unittest.TestCase):
+    def test_counts_printings_and_comments(self):
+        deck = parse_text("# mine\n1 Sol Ring (C21) 263\n5x Plains\n\nErase (Not the Urza's Legacy One)\n2 Forest *F*", "d")
+        self.assertEqual(summary(deck), [
+            ("main", 1, "Erase (Not the Urza's Legacy One)"), ("main", 1, "Sol Ring"),
+            ("main", 2, "Forest"), ("main", 5, "Plains")])
+
+    def test_section_headers(self):
+        deck = parse_text("Commander\n1 Ms. Bumbleflower\n\nDeck\n1 Island\n\nSideboard:\n1 Opt", "d")
+        self.assertEqual(summary(deck), [("commander", 1, "Ms. Bumbleflower"), ("main", 1, "Island")])
+        self.assertEqual(deck.skipped, 1)
+
+    def test_inline_markers(self):
+        deck = parse_text("1 Ms. Bumbleflower *CMDR*\n1x Krenko, Mob Boss (ddt) 52 [Commander{top}]\n"
+                          "1x Opt (dom) 60 [Maybeboard{noDeck}{noPrice},Draw]\n1x Ponder (lrw) 79 [Draw] ^Have,#37d67a^", "d")
+        self.assertEqual(summary(deck), [
+            ("commander", 1, "Krenko, Mob Boss"), ("commander", 1, "Ms. Bumbleflower"), ("main", 1, "Ponder")])
+
+    def test_empty_list_is_an_error(self):
+        with self.assertRaises(DecklistError):
+            parse_text("\n# nothing\n", "d")
+
+
+class ScryfallTest(unittest.TestCase):
+    def client(self, *responses):
+        self.sent, self.slept = [], []
+        queue = list(responses)
+
+        def transport(url, body):
+            self.sent.append((url, body))
+            return queue.pop(0)
+        return Scryfall(transport, sleep=self.slept.append)
+
+    def test_missing_cards_do_not_shift_the_others(self):
+        client = self.client((200, {"data": [CARDS["Tarmogoyf"], CARDS["Delver of Secrets"]],
+                                    "not_found": [{"name": "Nope"}]}))
+        got = client.fetch([{"name": "Tarmogoyf"}, {"name": "Nope"}, {"name": "Insectile Aberration"}])
+        self.assertEqual([c and c["name"] for c in got],
+                         ["Tarmogoyf", None, "Delver of Secrets // Insectile Aberration"])
+
+    def test_batches_of_75_with_a_pause_between(self):
+        goyf = CARDS["Tarmogoyf"]
+        client = self.client((200, {"data": [goyf] * 75, "not_found": []}), (200, {"data": [goyf], "not_found": []}))
+        self.assertEqual(len(client.fetch([{"name": str(i)} for i in range(76)])), 76)
+        self.assertEqual([len(body["identifiers"]) for _, body in self.sent], [75, 1])
+        self.assertGreaterEqual(sum(self.slept), 0.5)
+
+    def test_rate_limit_is_waited_out(self):
+        client = self.client((429, {}), (200, {"data": [CARDS["Tarmogoyf"]], "not_found": []}))
+        self.assertEqual(client.fetch([{"name": "Tarmogoyf"}])[0]["name"], "Tarmogoyf")
+        self.assertGreater(sum(self.slept), 0)
+
+    def test_split_card_is_requested_by_its_front_name(self):
+        # Scryfall reports "Fire // Ice" as not found but accepts "Fire".
+        client = self.client((200, {"data": [CARDS["Fire"]], "not_found": []}))
+        client.fetch([{"name": "Fire // Ice"}])
+        self.assertEqual(self.sent[0][1], {"identifiers": [{"name": "Fire"}]})
+
+
+class ConvertTest(unittest.TestCase):
+    def test_ordinary_card(self):
+        card = convert_card(CARDS["Nazgûl"])
+        face, = card["faces"]
+        self.assertEqual(card["colorIdentity"], ["B"])
+        self.assertEqual(face["manaCost"], {"raw": "{2}{B}", "symbols": ["2", "B"], "manaValue": 3})
+        self.assertEqual((face["supertypes"], face["types"], face["subtypes"]),
+                         ([], ["Creature"], ["Wraith", "Knight"]))
+        self.assertEqual(face["power"], {"raw": "1", "value": 1})
+        self.assertIn("the Ring tempts you", face["oracleText"])
+        self.assertNotIn("loyalty", face)
+
+    def test_variable_power_keeps_its_text(self):
+        face, = convert_card(CARDS["Tarmogoyf"])["faces"]
+        self.assertEqual(face["power"], {"raw": "*", "value": None})
+        self.assertEqual(face["toughness"], {"raw": "1+*", "value": None})
+
+    def test_several_types_and_no_mana_cost(self):
+        face, = convert_card(CARDS["Dryad Arbor"])["faces"]
+        self.assertEqual(face["types"], ["Land", "Creature"])
+        self.assertIsNone(face["manaCost"])
+        self.assertEqual(face["colors"], ["G"])
+
+    def test_two_word_subtype(self):
+        face, = convert_card(CARDS["The Tenth Doctor"])["faces"]
+        self.assertEqual(face["supertypes"], ["Legendary"])
+        self.assertEqual(face["subtypes"], ["Time Lord", "Doctor"])
+
+    def test_loyalty(self):
+        face, = convert_card(CARDS["Jace, the Mind Sculptor"])["faces"]
+        self.assertEqual(face["loyalty"], {"raw": "3", "value": 3})
+
+    def test_transform_faces(self):
+        card = convert_card(CARDS["Delver of Secrets"])
+        self.assertEqual(card["layout"], "transform")
+        self.assertEqual([f["name"] for f in card["faces"]], ["Delver of Secrets", "Insectile Aberration"])
+        self.assertIsNone(card["faces"][1]["manaCost"])
+        self.assertEqual(card["faces"][1]["power"]["value"], 3)
+
+    def test_split_faces_get_their_own_colors(self):
+        card = convert_card(CARDS["Fire"])
+        self.assertEqual([f["colors"] for f in card["faces"]], [["R"], ["U"]])
+        self.assertEqual(card["manaValue"], 4)
+
+    def test_reversible_card_becomes_one_ordinary_card(self):
+        card = convert_card(CARDS["Adrix and Nev, Twincasters"])
+        self.assertEqual((card["name"], card["layout"], len(card["faces"])), ("Adrix and Nev, Twincasters", "normal", 1))
+        self.assertEqual(card["oracleId"], "12a6cad9-eb42-43bd-9e68-aaf862cd83db")
+        self.assertEqual(card["manaValue"], 4)
+
+    def test_hybrid_phyrexian_and_x_mana_value(self):
+        raw = {**CARDS["Tarmogoyf"], "mana_cost": "{X}{2/W}{G/U}{B/P}{10}"}
+        face, = convert_card(raw)["faces"]
+        self.assertEqual(face["manaCost"]["symbols"], ["X", "2/W", "G/U", "B/P", "10"])
+        self.assertEqual(face["manaCost"]["manaValue"], 14)
+
+    def test_unknown_fields_are_kept(self):
+        self.assertEqual(convert_card({**CARDS["Tarmogoyf"], "intellect": "7"})["extra"], {"intellect": "7"})
+        self.assertEqual(convert_card(CARDS["Tarmogoyf"])["extra"], {})
+
+
+def deck_of(text, cards=CARDS):
+    """Build a deck from the fixture cards, looked up by front face name."""
+    decklist = parse_text(text, "Test deck")
+    raw = [cards.get(e.name) for e in decklist.entries]
+    return build_deck(decklist, raw, suggest=lambda name: "Tarmogoyf")
+
+
+class BuildTest(unittest.TestCase):
+    def test_deck_shape(self):
+        deck = deck_of("Commander\n1 Tymna the Weaver\nDeck\n1 Tarmogoyf\n1 Nazgûl")
+        self.assertEqual(deck["name"], "Test deck")
+        self.assertEqual(deck["commanders"], ["tymna-the-weaver"])
+        self.assertEqual(deck["main"], [{"count": 1, "card": "nazgul"}, {"count": 1, "card": "tarmogoyf"}])
+        self.assertEqual(set(deck["cards"]), {"tymna-the-weaver", "tarmogoyf", "nazgul"})
+        json.dumps(deck)
+
+    def test_categories_are_saved_when_there_are_any(self):
+        aetherspouts, tarmogoyf = CARDS["Aetherspouts"], CARDS["Tarmogoyf"]
+        entries = [Entry("Aetherspouts", 1, categories=["Protection", "Boardwipes"]), Entry("Tarmogoyf", 1)]
+        deck = build_deck(Decklist("d", entries, "text"), [aetherspouts, tarmogoyf], None)
+        self.assertEqual(deck["main"], [{"count": 1, "card": "aetherspouts", "categories": ["Protection", "Boardwipes"]},
+                                        {"count": 1, "card": "tarmogoyf"}])
+
+    def test_same_card_listed_twice_is_merged(self):
+        self.assertEqual(deck_of("2 Relentless Rats\n3 Relentless Rats")["main"],
+                         [{"count": 5, "card": "relentless-rats"}])
+
+    def test_all_unknown_names_are_listed_with_suggestions(self):
+        with self.assertRaises(CardsNotFound) as caught:
+            deck_of("1 Tarmogoyff\n1 Tarmogoyf\n1 Zzz")
+        self.assertEqual(caught.exception.missing, {"Tarmogoyff": "Tarmogoyf", "Zzz": "Tarmogoyf"})
+
+
+class CheckTest(unittest.TestCase):
+    """Each deck breaks exactly the rule named, so exactly one warning is expected."""
+
+    def check(self, text, cards=CARDS):
+        return check_deck(deck_of(text, cards))
+
+    def test_legal_deck_has_no_warnings(self):
+        self.assertEqual(self.check("1 Tymna the Weaver *CMDR*\n99 Relentless Rats"), [])
+
+    def test_size(self):
+        warning, = self.check("1 Tymna the Weaver *CMDR*\n98 Relentless Rats")
+        self.assertIn("99", warning)
+
+    def test_singleton(self):
+        warning, = self.check("1 Tymna the Weaver *CMDR*\n2 Nazgûl\n1 Aetherspouts\n96 Relentless Rats",
+                              {**CARDS, "Nazgûl": {**CARDS["Nazgûl"], "oracle_text": ""},
+                               "Aetherspouts": {**CARDS["Aetherspouts"], "color_identity": []}})
+        self.assertIn("Nazgûl", warning)
+
+    def test_limited_copies(self):
+        self.assertEqual(self.check("1 Tymna the Weaver *CMDR*\n9 Nazgûl\n90 Relentless Rats"), [])
+        warning, = self.check("1 Tymna the Weaver *CMDR*\n10 Nazgûl\n89 Relentless Rats")
+        self.assertIn("Nazgûl", warning)
+
+    def test_color_identity(self):
+        warning, = self.check("1 Tymna the Weaver *CMDR*\n1 Tarmogoyf\n98 Relentless Rats")
+        self.assertIn("Tarmogoyf", warning)
+
+    def test_no_commander(self):
+        warning, = self.check("100 Relentless Rats")
+        self.assertIn("commander", warning.lower())
+
+    def test_ineligible_commander(self):
+        warning, = self.check("1 Nazgûl *CMDR*\n99 Relentless Rats")
+        self.assertIn("Nazgûl", warning)
+
+    def test_banned_card(self):
+        banned = copy.deepcopy(CARDS)
+        banned["Relentless Rats"]["legalities"]["commander"] = "banned"
+        warning, = self.check("1 Tymna the Weaver *CMDR*\n99 Relentless Rats", banned)
+        self.assertIn("banned", warning)
+
+    def test_pairs_that_work(self):
+        black = {**CARDS, "Relentless Rats": {**CARDS["Relentless Rats"], "color_identity": []}}
+        for pair in (("The Tenth Doctor", "Rose Tyler"), ("Wilson, Refined Grizzly", "Raised by Giants")):
+            text = "".join(f"1 {name} *CMDR*\n" for name in pair) + "98 Relentless Rats"
+            self.assertEqual(self.check(text, black), [], pair)
+
+    def test_pairs_that_do_not_work(self):
+        # Plain partner, "partner with" and "friends forever" do not mix.
+        black = {**CARDS, "Relentless Rats": {**CARDS["Relentless Rats"], "color_identity": []}}
+        for pair in (("Tymna the Weaver", "Pir, Imaginative Rascal"), ("Tymna the Weaver", "Wernog, Rider's Chaplain"),
+                     ("Tymna the Weaver", "Rose Tyler")):
+            text = "".join(f"1 {name} *CMDR*\n" for name in pair) + "98 Relentless Rats"
+            self.assertEqual(len(self.check(text, black)), 1, pair)
+
+
+if __name__ == "__main__":
+    unittest.main()

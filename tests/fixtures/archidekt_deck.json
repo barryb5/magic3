@@ -1,0 +1,492 @@
+{
+ "id": 28976564,
+ "name": "apology tour deck",
+ "createdAt": "2026-12-04T12:48:12.832501Z",
+ "updatedAt": "2026-12-28T19:45:18.736348Z",
+ "deckFormat": 3,
+ "edhBracket": null,
+ "game": null,
+ "viewCount": 167,
+ "customFeatured": "",
+ "hasPrimer": false,
+ "private": false,
+ "unlisted": false,
+ "theorycrafted": false,
+ "points": 0,
+ "userInput": 0,
+ "editors": null,
+ "bookmarked": false,
+ "categories": [
+  {
+   "id": 372552784,
+   "name": "Removal",
+   "isPremier": false,
+   "includedInDeck": true,
+   "includedInPrice": true
+  },
+  {
+   "id": 372552751,
+   "name": "Land",
+   "isPremier": false,
+   "includedInDeck": true,
+   "includedInPrice": true
+  },
+  {
+   "id": 372552670,
+   "name": "Draw",
+   "isPremier": false,
+   "includedInDeck": true,
+   "includedInPrice": true
+  },
+  {
+   "id": 372553485,
+   "name": "Ramp",
+   "isPremier": false,
+   "includedInDeck": true,
+   "includedInPrice": true
+  },
+  {
+   "id": 372552692,
+   "name": "Commander",
+   "isPremier": true,
+   "includedInDeck": true,
+   "includedInPrice": true
+  },
+  {
+   "id": 372553101,
+   "name": "Protection",
+   "isPremier": false,
+   "includedInDeck": true,
+   "includedInPrice": true
+  },
+  {
+   "id": 372552878,
+   "name": "Counters",
+   "isPremier": false,
+   "includedInDeck": true,
+   "includedInPrice": true
+  },
+  {
+   "id": 372553395,
+   "name": "Boardwipes",
+   "isPremier": false,
+   "includedInDeck": true,
+   "includedInPrice": true
+  },
+  {
+   "id": 372557473,
+   "name": "Reveal Tops",
+   "isPremier": false,
+   "includedInDeck": false,
+   "includedInPrice": false
+  },
+  {
+   "id": 372557426,
+   "name": "Mill",
+   "isPremier": false,
+   "includedInDeck": true,
+   "includedInPrice": true
+  },
+  {
+   "id": 372561677,
+   "name": "Finisher",
+   "isPremier": false,
+   "includedInDeck": true,
+   "includedInPrice": true
+  },
+  {
+   "id": 372555410,
+   "name": "Fog",
+   "isPremier": false,
+   "includedInDeck": true,
+   "includedInPrice": true
+  },
+  {
+   "id": 372558490,
+   "name": "Stax",
+   "isPremier": false,
+   "includedInDeck": true,
+   "includedInPrice": true
+  },
+  {
+   "id": 372559109,
+   "name": "Secret Evil",
+   "isPremier": false,
+   "includedInDeck": true,
+   "includedInPrice": true
+  },
+  {
+   "id": 372556083,
+   "name": "Play More Lands",
+   "isPremier": false,
+   "includedInDeck": true,
+   "includedInPrice": true
+  },
+  {
+   "id": 372556986,
+   "name": "Recursion",
+   "isPremier": false,
+   "includedInDeck": true,
+   "includedInPrice": true
+  },
+  {
+   "id": 372558512,
+   "name": "Reveal Topdeck",
+   "isPremier": false,
+   "includedInDeck": true,
+   "includedInPrice": true
+  },
+  {
+   "id": 372569798,
+   "name": "Maybeboard",
+   "isPremier": false,
+   "includedInDeck": false,
+   "includedInPrice": false
+  },
+  {
+   "id": 372567779,
+   "name": "Spider Tokens",
+   "isPremier": false,
+   "includedInDeck": true,
+   "includedInPrice": true
+  },
+  {
+   "id": 372566868,
+   "name": "Tokens",
+   "isPremier": false,
+   "includedInDeck": true,
+   "includedInPrice": true
+  },
+  {
+   "id": 372574690,
+   "name": "Grave Hate",
+   "isPremier": false,
+   "includedInDeck": true,
+   "includedInPrice": true
+  },
+  {
+   "id": 372772755,
+   "name": "Creature",
+   "isPremier": false,
+   "includedInDeck": true,
+   "includedInPrice": true
+  },
+  {
+   "id": 372783250,
+   "name": "Copy",
+   "isPremier": false,
+   "includedInDeck": true,
+   "includedInPrice": true
+  },
+  {
+   "id": 372785189,
+   "name": "Landfall",
+   "isPremier": false,
+   "includedInDeck": true,
+   "includedInPrice": true
+  }
+ ],
+ "deckTags": [],
+ "playgroupDeckUrl": null,
+ "cardPackage": null,
+ "deckHelp": null,
+ "cards": [
+  {
+   "id": 3755256935,
+   "categories": [
+    "Protection",
+    "Boardwipes"
+   ],
+   "companion": false,
+   "flippedDefault": false,
+   "label": ",#656565",
+   "modifier": "Normal",
+   "quantity": 1,
+   "customCmc": null,
+   "removedCategories": null,
+   "createdAt": "2026-12-14T15:05:44.697521Z",
+   "updatedAt": "2026-12-14T15:06:17.421171Z",
+   "deletedAt": null,
+   "notes": null,
+   "card": {
+    "id": 98801,
+    "artist": "Dan Murayama Scott",
+    "tcgProductId": 248777,
+    "ckFoilId": 0,
+    "ckNormalId": 251469,
+    "cmEd": "",
+    "scgSku": "SGL-MTG-MIC-097-ENN",
+    "scgFoilSku": null,
+    "cardTraderSku": "169710",
+    "collectorNumber": "97",
+    "multiverseid": 539358,
+    "mtgoFoilId": 0,
+    "mtgoNormalId": 93610,
+    "uid": "b5cb6da6-d43b-4ad1-bb77-9eeb6d15240c",
+    "displayName": null,
+    "releasedAt": "2021-09-24",
+    "contentWarning": false,
+    "edition": {
+     "editioncode": "mic",
+     "editionname": "Midnight Hunt Commander",
+     "editiondate": "2021-09-24",
+     "editiontype": "commander",
+     "mtgoCode": "mic"
+    },
+    "flavor": "\"Don't worry, there's plenty for everyone.\"\n—Vickon, Eleventh Company battlemage",
+    "games": [],
+    "options": [
+     "Normal"
+    ],
+    "scryfallImageHash": "1783925347",
+    "oracleCard": {
+     "name": "Aetherspouts",
+     "layout": "normal",
+     "uid": "48369aec-a991-4bef-8554-01c84302b063"
+    },
+    "owned": 0,
+    "pinnedStatus": 0,
+    "rarity": "rare",
+    "globalCategories": []
+   }
+  },
+  {
+   "id": 3726014324,
+   "categories": [
+    "Maybeboard",
+    "Land"
+   ],
+   "companion": false,
+   "flippedDefault": false,
+   "label": ",#656565",
+   "modifier": "Normal",
+   "quantity": 1,
+   "customCmc": null,
+   "removedCategories": null,
+   "createdAt": "2026-12-04T12:58:39.860024Z",
+   "updatedAt": "2026-12-12T01:18:36.500620Z",
+   "deletedAt": null,
+   "notes": null,
+   "card": {
+    "id": 157780,
+    "artist": "Jonathan Bartlett",
+    "tcgProductId": 726812,
+    "ckFoilId": 335668,
+    "ckNormalId": 335643,
+    "cmEd": null,
+    "scgSku": "SGL-MTG-SDS-028-ENN",
+    "scgFoilSku": "SGL-MTG-SDS-028-ENF",
+    "cardTraderSku": "420143",
+    "collectorNumber": "28",
+    "multiverseid": 0,
+    "mtgoFoilId": 0,
+    "mtgoNormalId": 158094,
+    "uid": "3e2c6447-e599-4b89-8a34-e46aa306a3f7",
+    "displayName": null,
+    "releasedAt": "2026-11-13",
+    "contentWarning": false,
+    "edition": {
+     "editioncode": "sds",
+     "editionname": "Stardates",
+     "editiondate": "2026-11-13",
+     "editiontype": "masterpiece",
+     "mtgoCode": null
+    },
+    "flavor": "",
+    "games": [],
+    "options": [
+     "Normal",
+     "Foil"
+    ],
+    "scryfallImageHash": "1793187495",
+    "oracleCard": {
+     "name": "Talon Gates of Madara",
+     "layout": "normal",
+     "uid": "8c45bf9d-a017-43bf-9e32-67810a8a217b"
+    },
+    "owned": 0,
+    "pinnedStatus": 0,
+    "rarity": "mythic",
+    "globalCategories": []
+   }
+  },
+  {
+   "id": 3726009671,
+   "categories": [
+    "Commander"
+   ],
+   "companion": false,
+   "flippedDefault": false,
+   "label": ",#656565",
+   "modifier": "Foil",
+   "quantity": 1,
+   "customCmc": null,
+   "removedCategories": null,
+   "createdAt": "2026-12-04T12:55:06.126345Z",
+   "updatedAt": "2026-12-05T00:21:42.326311Z",
+   "deletedAt": null,
+   "notes": null,
+   "card": {
+    "id": 133791,
+    "artist": "Marta Nael",
+    "tcgProductId": 558384,
+    "ckFoilId": 299799,
+    "ckNormalId": 299065,
+    "cmEd": "",
+    "scgSku": "SGL-MTG-BLC2-003-ENN",
+    "scgFoilSku": "SGL-MTG-BLC2-003-ENF",
+    "cardTraderSku": "293392",
+    "collectorNumber": "3",
+    "multiverseid": 670838,
+    "mtgoFoilId": 0,
+    "mtgoNormalId": 128995,
+    "uid": "42bbedc1-6b83-46b4-8b3b-a4e05ce77d87",
+    "displayName": null,
+    "releasedAt": "2024-08-02",
+    "contentWarning": false,
+    "edition": {
+     "editioncode": "blc",
+     "editionname": "Bloomburrow Commander",
+     "editiondate": "2024-08-02",
+     "editiontype": "commander",
+     "mtgoCode": "blc"
+    },
+    "flavor": "",
+    "games": [],
+    "options": [
+     "Normal",
+     "Foil"
+    ],
+    "scryfallImageHash": "1783910739",
+    "oracleCard": {
+     "name": "Ms. Bumbleflower",
+     "layout": "normal",
+     "uid": "25636214-c6ea-4655-a5e8-98e735da5b05"
+    },
+    "owned": 0,
+    "pinnedStatus": 0,
+    "rarity": "mythic",
+    "globalCategories": []
+   }
+  },
+  {
+   "id": 3726118459,
+   "categories": [
+    "Land"
+   ],
+   "companion": false,
+   "flippedDefault": false,
+   "label": ",#656565",
+   "modifier": "Normal",
+   "quantity": 2,
+   "customCmc": null,
+   "removedCategories": null,
+   "createdAt": "2026-12-04T14:05:13.564696Z",
+   "updatedAt": "2026-12-22T04:18:38.094803Z",
+   "deletedAt": null,
+   "notes": null,
+   "card": {
+    "id": 138953,
+    "artist": "Yeong-Hao Han",
+    "tcgProductId": 590233,
+    "ckFoilId": 0,
+    "ckNormalId": 30048,
+    "cmEd": "",
+    "scgSku": "SGL-MTG-J25-085-ENN",
+    "scgFoilSku": null,
+    "cardTraderSku": "307773",
+    "collectorNumber": "85",
+    "multiverseid": 681240,
+    "mtgoFoilId": 0,
+    "mtgoNormalId": 0,
+    "uid": "9b0bfe70-e584-42f2-9a32-984c17ba6d1a",
+    "displayName": null,
+    "releasedAt": "2024-11-15",
+    "contentWarning": false,
+    "edition": {
+     "editioncode": "j25",
+     "editionname": "Foundations Jumpstart",
+     "editiondate": "2024-11-15",
+     "editiontype": "draft_innovation",
+     "mtgoCode": null
+    },
+    "flavor": "",
+    "games": [],
+    "options": [
+     "Normal"
+    ],
+    "scryfallImageHash": "1783908844",
+    "oracleCard": {
+     "name": "Island",
+     "layout": "normal",
+     "uid": "b2c6aa39-2d2a-459c-a555-fb48ba993373"
+    },
+    "owned": 0,
+    "pinnedStatus": 0,
+    "rarity": "common",
+    "globalCategories": []
+   }
+  },
+  {
+   "id": 3778715652,
+   "categories": [
+    "Maybeboard",
+    "Removal"
+   ],
+   "companion": false,
+   "flippedDefault": false,
+   "label": ",#656565",
+   "modifier": "Normal",
+   "quantity": 1,
+   "customCmc": null,
+   "removedCategories": null,
+   "createdAt": "2026-12-21T19:28:36.598428Z",
+   "updatedAt": "2026-12-28T19:45:18.685480Z",
+   "deletedAt": null,
+   "notes": null,
+   "card": {
+    "id": 123911,
+    "artist": "Jesper Ejsing",
+    "tcgProductId": 513230,
+    "ckFoilId": 0,
+    "ckNormalId": 281864,
+    "cmEd": "",
+    "scgSku": "SGL-MTG-PWSB-ELD_014-ENN",
+    "scgFoilSku": null,
+    "cardTraderSku": "258712",
+    "collectorNumber": "ELD-14",
+    "multiverseid": 0,
+    "mtgoFoilId": 0,
+    "mtgoNormalId": 0,
+    "uid": "cdbd2541-71a3-4945-8a9d-db9e59c86784",
+    "displayName": null,
+    "releasedAt": "2023-09-08",
+    "contentWarning": false,
+    "edition": {
+     "editioncode": "plst",
+     "editionname": "The List",
+     "editiondate": "2020-09-26",
+     "editiontype": "masters",
+     "mtgoCode": null
+    },
+    "flavor": "\"What size advantage? They never even see me coming.\"",
+    "games": [],
+    "options": [
+     "Normal"
+    ],
+    "scryfallImageHash": "1783915159",
+    "oracleCard": {
+     "name": "Giant Killer // Chop Down",
+     "layout": "adventure",
+     "uid": "91e71279-c9d2-4873-916a-59da03a65741"
+    },
+    "owned": 0,
+    "pinnedStatus": 0,
+    "rarity": "rare",
+    "globalCategories": []
+   }
+  }
+ ],
+ "customCards": [],
+ "intentionallySkippedCardData": false
+}
