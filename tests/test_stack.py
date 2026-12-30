@@ -353,8 +353,8 @@ class PaymentSearchTest(unittest.TestCase):
             sources = {id: [{"object": id, "adds": [[r.choice("WU")]], "sacrifice": r.random() < .4}]
                        for id in range(1, 6) if r.random() < .6}
             game = SimpleNamespace(sources=sources, plans={}, can_pay_life=lambda player, life: True,
-                                   state=SimpleNamespace(players=[SimpleNamespace(id=0, pool=[])]))
-            action = {"player": 0, "object": 99}
+                                   state=SimpleNamespace(players=[SimpleNamespace(id=0, pool=[])], objects={}, became={}))
+            action = {"action": "activate", "player": 0, "object": 99}
             cost = [r.choice(["1", "W", "U"]) for _ in range(r.randint(0, 3))]
             does = r.sample(["tap", "sacrifice", "return"], r.randint(1, 3))
             costs = [announce.ObjectCost(d, r.randint(1, 2), sorted(r.sample(range(1, 8), r.randint(1, 5)))) for d in does]

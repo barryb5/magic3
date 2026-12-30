@@ -9,6 +9,7 @@ and copies their edits back. The engine uses only three methods:
 import atexit
 import functools
 import hashlib
+import os
 import re
 import weakref
 from pathlib import Path
@@ -16,15 +17,19 @@ from pathlib import Path
 import clips
 
 from ..importer.deck import card_key
+from ..parser import parse_face
 from .whiteboard import ENGINE, READ_ONLY
 
 RULES = Path(__file__).parent.parent / "rules"
 FIRING_LIMIT = 10_000
 OPEN = ["todo", "action", "proposal", "trigger-pending", "effect", "note", "may-pick", "permit", "allowance",
-        "cost-change", "prevention", "obeys", "limit"]  # the kinds card rules may edit
+        "cost-change", "prevention", "obeys", "limit", "attack-cost"]  # the kinds card rules may edit
 SENT = READ_ONLY | {"todo", "action"}  # the kinds the engine writes and rules need to see
 STATED = ["needs-target", "modes", "mode", "cast-option", "hand-ability", "loyalty-ability",
-          "foretell", "cast-cost", "object-cost", "enchant", "enters-choosing"]  # fixed facts the engine reads
+          "foretell", "cast-cost", "object-cost", "enchant", "enters-choosing", "enters-as-copy",
+          "graveyard-cast", "enters-prepared"]  # fixed facts the engine reads
+# What sets rules going. These are sent last, so that a rule that counts something sees the whole picture.
+PROMPTS = {"choosing", "entering", "happened", "picking", "resolving"}
 TEXT_SLOTS = {"name", "reason", "text"}
 SYMBOL = clips.Symbol
 
@@ -39,25 +44,57 @@ def text_hash(oracle_text):
     return hashlib.sha256(oracle_text.encode()).hexdigest()[:12]
 
 
+def find_rules(card, number):
+    """Where the rules for one side of a card come from, and what they are: ("written", CLIPS text), ("parsed", CLIPS text),
+    ("plain", ""), ("outdated", "") or ("missing", the clauses the parser couldn't read).
+
+    Rules written by hand come first. To compare the two, MAGIC3_PREFER=parser puts the parser first."""
+    face = card["faces"][number]
+    path = card_file(card_key(face["name"]))
+    if not path.exists() or os.environ.get("MAGIC3_PREFER") == "parser":
+        parsed = parse_face(card, number)
+        if parsed.clips is not None:
+            return ("parsed", parsed.clips) if parsed.clips.strip() else ("plain", "")
+        if not path.exists():
+            return "missing", parsed.problems
+    text = path.read_text()
+    if text.split("\n", 1)[0] != f"; oracle {text_hash(face['oracleText'])}":
+        return "outdated", ""
+    return "written", text
+
+
 def coverage(deck):
     """Which card faces have rules, have none, or have rules written for an older version of their text."""
     result = {"covered": [], "missing": [], "outdated": []}
     for card in deck["cards"].values():
-        for face in card["faces"]:
-            path = card_file(card_key(face["name"]))
-            if path.exists():
-                current = f"; oracle {text_hash(face['oracleText'])}" == path.read_text().split("\n", 1)[0]
-                result["covered" if current else "outdated"].append(face["name"])
-            elif re.sub(r"\([^)]*\)", "", face["oracleText"]).strip():
-                result["missing"].append(face["name"])
-            else:
-                result["covered"].append(face["name"])  # nothing but reminder text, so nothing to write
+        for number, face in enumerate(card["faces"]):
+            source, _ = find_rules(card, number)
+            result[source if source in result else "covered"].append(face["name"])
     return result
 
 
+def describe_coverage(deck):
+    """Lines that say how many cards have rules, and for each card without them, the clauses the parser couldn't read."""
+    count, lacking = {}, []
+    for card in deck["cards"].values():
+        for number, face in enumerate(card["faces"]):
+            source, found = find_rules(card, number)
+            count[source] = count.get(source, 0) + 1
+            if source == "missing":
+                lacking += [f"  {face['name']}: {clause}" for clause in found]
+            elif source == "outdated":
+                lacking.append(f"  {face['name']}: its hand-written rules are for older text")
+    parsed = count.get("parsed", 0) + count.get("plain", 0)
+    yield (f"Rules for {count.get('written', 0) + parsed} of {sum(count.values())} card faces: "
+           f"{count.get('written', 0)} written by hand, {parsed} read by the parser.")
+    if lacking:
+        yield "No rules yet, because of this text:"
+        yield from lacking
+
+
 @functools.lru_cache(None)
-def _constructs(path):
-    return _split(path.read_text())
+def _constructs(text):
+    return tuple(_split(text))
 
 
 def _split(text):
@@ -134,9 +171,24 @@ def _modify(copy, slots, modifiers):
         raise RuntimeError(f"CLIPS could not change a {kind} fact.")
 
 
-def _retire(env, modifiers, idle, copies):
+def _retire(loaded, idle, copies):
     copies.clear()
-    idle.append((env, modifiers))
+    idle.append(loaded)
+
+
+class _Errors(clips.Router):
+    """Collects what CLIPS would only print, such as arithmetic on a word, so that it can't pass unnoticed."""
+    __slots__ = ("found",)
+
+    def __init__(self):
+        super().__init__("card-rule-errors", 50)  # ahead of clipspy's own, which only looks at them while building
+        self.found = []
+
+    def query(self, name):
+        return name in ("stderr", "stdwrn")
+
+    def write(self, name, message):
+        self.found.append(message)
 
 
 def _new_environment(constructs):
@@ -146,17 +198,23 @@ def _new_environment(constructs):
         env.build(construct)
     if unknown := [t.name for t in env.templates() if t.implied]:
         raise ValueError(f"No such kind of fact: {', '.join(unknown)}")
-    return env
+    env.add_router(errors := _Errors())
+    return env, {}, errors
 
 
 class ClipsRules:
     def __init__(self, decks=(), extra=""):
         """Loads the shared rules and those for cards in these decks. `extra` is more CLIPS text, for tests."""
-        self._covered = {card_key(name) for deck in decks for name in coverage(deck)["covered"]}
-        paths = sorted(RULES.glob("*.clp")) + [card_file(key) for key in sorted(self._covered)]
-        constructs = tuple(c for path in paths if path.exists() for c in _constructs(path)) + tuple(_split(extra))
+        found = {card_key(face["name"]): find_rules(card, number) for deck in decks for card in deck["cards"].values()
+                 for number, face in enumerate(card["faces"])}
+        texts = {key: text for key, (source, text) in found.items() if source not in ("missing", "outdated")}
+        self._covered = texts.keys()
+        shared = [path.read_text() for path in sorted(RULES.glob("*.clp"))]
+        constructs = tuple(c for text in [*shared, *(texts[key] for key in sorted(texts)), extra] for c in _constructs(text))
         idle = _idle.setdefault(constructs, [])
-        self._env, self._modifiers = idle.pop() if idle else (_new_environment(constructs), {})
+        loaded = idle.pop() if idle else _new_environment(constructs)
+        self._env, self._modifiers, self._errors = loaded
+        self._errors.found.clear()
         self._env.reset()
         self._templates = {kind: self._env.find_template(kind) for kind in [*OPEN, *READ_ONLY]}
         self._slots = {kind: {slot.name: slot.multifield for slot in t.slots} for kind, t in self._templates.items()}
@@ -168,7 +226,7 @@ class ClipsRules:
             for copy in self._env.find_template(kind).facts():
                 fields = self._decode(kind, copy)
                 self._stated.setdefault((kind, fields.get("card"), fields.get("ability")), []).append(fields)
-        weakref.finalize(self, _retire, self._env, self._modifiers, idle, self._copies)
+        weakref.finalize(self, _retire, loaded, idle, self._copies)
 
     def covers(self, card_key):
         return card_key in self._covered
@@ -179,6 +237,7 @@ class ClipsRules:
     def run(self, board):
         """Fires card rules until none are left. True if they changed anything."""
         self._send(board)
+        self._check()
         # While tracing, fire one rule at a time so each edit can be credited to its rule.
         step = 1 if board.on_edit else FIRING_LIMIT
         fired, name = 0, "card rules"
@@ -188,6 +247,7 @@ class ClipsRules:
                     raise RuntimeError(f"Card rules never settled; the next to fire was {activation.name}.")
                 name = activation.name if board.on_edit else name
                 fired += self._env.run(step)
+                self._check()
                 board.writer = name
                 self._receive(board)
             # Sending can also make CLIPS withdraw facts whose "logical" conditions ended, without any rule firing.
@@ -200,6 +260,11 @@ class ClipsRules:
             board.writer = ENGINE
         return bool(fired or withdrawn)
 
+    def _check(self):
+        if self._errors.found:
+            message, self._errors.found = "".join(self._errors.found).strip(), []
+            raise RuntimeError(f"A card rule failed: {message[:500]}")
+
     def _send(self, board):
         for id, (fact, copy, version, _) in list(self._copies.items()):
             if not board.has(fact):
@@ -208,7 +273,7 @@ class ClipsRules:
             elif fact.version != version:
                 _modify(copy, self._encode(fact), self._modifiers)
                 self._track(fact, copy)
-        for kind in sorted(SENT):
+        for kind in sorted(SENT, key=lambda kind: (kind in PROMPTS, kind)):
             for fact in board.facts(kind):
                 if fact.id not in self._copies:
                     self._track(fact, self._templates[kind].assert_fact(**self._encode(fact)))
@@ -293,6 +358,9 @@ def _from_clips(value):
     return {"TRUE": True, "FALSE": False}.get(value, str(value)) if isinstance(value, str) else value
 
 
+LIST_CHANGE = r"(add|set|remove)-(?!power|toughness)"  # these are followed by any number of words, not one value
+
+
 def _layers(words):
     """layer 6 add-keywords flying layer 7c power 1  ->  {"6": {"add-keywords": ["flying"]}, "7c": {"power": 1}}"""
     result, i = {}, 0
@@ -300,10 +368,10 @@ def _layers(words):
         if words[i] == "layer":
             operations = result.setdefault(str(words[i + 1]), {})
             i += 2
-        elif isinstance(words[i], str) and re.match(r"(add|set|remove)-", words[i]):
+        elif isinstance(words[i], str) and re.match(LIST_CHANGE, words[i]):
             values = operations[words[i]] = []
             i += 1
-            while i < len(words) and words[i] != "layer" and not re.match(r"(add|set|remove)-", str(words[i])):
+            while i < len(words) and words[i] != "layer" and not re.match(LIST_CHANGE, str(words[i])):
                 values.append(words[i])
                 i += 1
         else:

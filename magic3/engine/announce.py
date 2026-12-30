@@ -9,6 +9,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 
 from .mana import plan_payment
+from .state import face_keywords
 
 AURA_TARGET = {"slot": 1, "min": 1, "max": 1}
 PICKING_FIELDS = ("ability", "card", "controller", "source", "about", "event", "x", "mode", "targeted")
@@ -98,8 +99,8 @@ def _plays(game, actions, abouts):
             len(_options(game, slot, found[n, mode])) >= _number(slot["min"], 0) for slot in _slots(game, about, mode))]
         cost = action.get("cost", [])
         if limits:
-            most = action.get("most", limits["max"])
-            picks = [c for size in range(limits["min"], most + 1) for c in itertools.combinations(feasible, size)]
+            least, most = action.get("least", limits["min"]), action.get("most", limits["max"])
+            picks = [c for size in range(least, most + 1) for c in itertools.combinations(feasible, size)]
             yield [{"modes": list(c), "cost": cost + limits.get("extra-cost", []) * (len(c) - 1)
                     + [s for m in c for s in modes[m].get("cost", [])],
                     "text": " + ".join(modes[m]["text"] for m in c)} for c in picks]
@@ -117,13 +118,18 @@ def _about(action):
 
 
 def payments(game, action, cost, x=0, tapped=()):
-    """The ways to pay: with mana, and with life for Phyrexian mana."""
+    """The ways to pay: with mana, and with life for Phyrexian mana or a symbol such as life-2."""
     # A permanent that taps as part of the cost can't also tap to pay it.
-    sources = {id: s for id, s in game.sources.items()
-               if id not in tapped and not (action.get("tap") and id == action["object"])}
+    sources = {id: usable for id, abilities in game.sources.items()
+               if id not in tapped and not (action.get("tap") and id == action["object"])
+               and (usable := [a for a in abilities if _may_spend(game, a, action)])}
+    for id, ability in _helpers(game, action):
+        if id not in tapped:
+            sources[id] = [*sources.get(id, []), ability]
     player = game.state.players[action["player"]]
     ways = []
-    for choice in itertools.product(*[[(s[:-2], 0), (None, 2)] if s.endswith("/P") else [(str(x) if s == "X" else s, 0)]
+    for choice in itertools.product(*[[(s[:-2], 0), (None, 2)] if s.endswith("/P") else [(None, int(s[5:]))] if s.startswith("life-")
+                                      else [(str(x) if s == "X" else s, 0)]
                                       for s in cost]):
         life = sum(way[1] for way in choice)
         mana = [way[0] for way in choice if way[0]]
@@ -132,9 +138,57 @@ def payments(game, action, cost, x=0, tapped=()):
     return ways
 
 
+def _may_spend(game, ability, action):
+    """Mana may be only for some spells, such as (only any Elf Goblin) or (only all Creature Legendary), or in the same way for
+    abilities of some permanents, as only-ability."""
+    if "only" not in ability and "only-ability" not in ability:
+        return True
+    obj = _paid_for(game, action)
+    if obj is None or obj.card is None or action["action"] not in ("cast", "activate"):
+        return False
+    how, *wanted = ability.get("only" if action["action"] == "cast" else "only-ability") or ["any"]
+    face = obj.card.data["faces"][action["face"]] if action["action"] == "cast" else game.look(obj) if obj.zone == "battlefield" else obj.printed
+    has = {*face["types"], *face["subtypes"], *face["supertypes"]}
+    return bool(wanted) and (any if how == "any" else all)(kind in has for kind in wanted)
+
+
+def _paid_for(game, action):
+    """What this action's cost is for. A spell is already on the stack by the time it is paid for."""
+    state, id = game.state, action.get("object")
+    return state.objects.get(id) or state.objects.get(state.became.get(id))
+
+
+def _helpers(game, action):
+    """What can pay for part of a spell without making mana: creatures for convoke, artifacts for improvise, and cards in the
+    graveyard for delve (rules 702.51, 702.126 and 702.66)."""
+    obj = _paid_for(game, action)
+    if action.get("waterbend"):
+        for other in game.state.permanents():
+            seen = game.look(other)
+            if not other.tapped and seen["controller"] == action["player"] and {"Artifact", "Creature"} & set(seen["types"]) \
+                    and not (action.get("tap") and other.id == action["object"]):
+                yield other.id, {"action": "waterbend", "object": other.id, "adds": [["waterbend"]]}
+    if action["action"] != "cast" or obj is None:
+        return
+    keywords = {k.lower() for k in face_keywords(obj.card.data, action["face"])}
+    if keywords & {"convoke", "improvise"}:
+        for other in game.state.permanents():
+            seen = game.look(other)
+            if other.tapped or seen["controller"] != action["player"]:
+                continue
+            colors = [[c] for c in seen["colors"]] if "convoke" in keywords and "Creature" in seen["types"] else []
+            if "convoke" in keywords and "Creature" in seen["types"] or "improvise" in keywords and "Artifact" in seen["types"]:
+                yield other.id, {"action": "waterbend", "object": other.id, "adds": [["waterbend"], *colors]}
+    if "delve" in keywords:
+        for id in game.state.zone("graveyard", action["player"]):
+            if id != action["object"]:
+                yield id, {"action": "delve", "object": id, "adds": [["waterbend"]]}
+
+
 def _plan(game, mana, pool, sources):
     """Many cards in a hand cost the same, and what can be paid doesn't change while they are being offered."""
-    key = tuple(mana), tuple(pool), tuple(sources)
+    key = tuple(mana), tuple(pool), tuple((id, *((len(a["adds"]), tuple(a.get("only") or ())) for a in abilities))
+                                          for id, abilities in sources.items())
     if key not in game.plans:
         game.plans[key] = plan_payment(mana, pool, sources)
     return game.plans[key]
@@ -145,12 +199,20 @@ def _plan(game, mana, pool, sources):
 @dataclass
 class ObjectCost:
     """Part of a cost such as "sacrifice a creature". An object-cost fact states it, and rules say what can pay it."""
-    does: str  # sacrifice, discard, exile, tap or return
+    does: str  # sacrifice, discard, exile, tap, return, or blight-2 for two -1/-1 counters
     count: object  # a number or X
     options: list
     chosen: list = field(default_factory=list)
+    total: int | None = None  # the total power these must have, instead of a count
+    powers: dict = field(default_factory=dict)
 
     def missing(self, x):
+        if self.total is not None:  # the fewest that could still do it, or more than there are
+            left, needed = sorted((self.powers[id] for id in self.left()), reverse=True), self.total - sum(self.powers[id] for id in self.chosen)
+            for n in range(len(left) + 1):
+                if sum(left[:n]) >= needed:
+                    return n
+            return len(left) + 1
         return _number(self.count, x) - len(self.chosen)
 
     def left(self):
@@ -180,8 +242,12 @@ def _object_cost(game, action, name, found):
                  if all(set(stated[kind]) & set(game.state.objects[id].printed[kind])
                         for kind in ("types", "subtypes", "colors") if kind in stated)]
     # What is being cast, or already pays for itself, can't pay this too.
-    busy = action["action"] == "cast" or any(action.get(k) for k in ("tap", "sacrifice", "discard", "to-hand"))
+    busy = action["action"] == "cast" or any(action.get(k) for k in ("tap", "sacrifice", "discard", "exile", "to-hand"))
     options = [id for id in found if not (busy and id == action["object"])]
+    if "total" in stated:
+        options = [id for id in options if id != action["object"]]
+        return ObjectCost(stated["does"], None, options, total=stated["total"],
+                          powers={id: max(game.look(game.state.objects[id])["power"], 0) for id in options})
     return ObjectCost(stated["does"], stated["count"], options)
 
 
@@ -244,7 +310,7 @@ def _choose_objects(game, action, cost, objects, x, price):
                 if left():
                     options.append((describe(game, {"object": id}), {"object": id}))
                 part.chosen.pop()
-            pick = yield from game.ask(action["player"], "cost", f"Choose what to {part.does}.", options)
+            pick = yield from game.ask(action["player"], "cost", f"Choose what to {part.does.replace('-', ' ')}.", options)
             part.chosen.append(pick["object"])
     return left()
 

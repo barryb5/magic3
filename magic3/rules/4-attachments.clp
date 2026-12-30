@@ -33,6 +33,14 @@
    =>
    (assert (may-pick (for ?id) (object ?p))))
 
+; Each hone counter on an Equipment gives the equipped creature +1/+0.
+(defrule hone-counters
+   (logical (permanent (id ?equipment) (attached-to ?p&~nil) (timestamp ?t) (left FALSE) (subtypes $? Equipment $?)
+                       (counters $?counters&:(> (counter-count hone ?counters) 0))))
+   =>
+   (assert (effect (source ?equipment) (timestamp ?t) (duration source) (affects ?p)
+                   (operations layer 7c power (counter-count hone ?counters)))))
+
 ; --- Equip: attach this to target creature you control. Only when a sorcery could be cast. ---
 
 (deffacts equip

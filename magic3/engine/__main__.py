@@ -9,7 +9,7 @@ import json
 
 from ..importer.deck import card_key
 from .game import Game
-from .rules import coverage
+from .rules import describe_coverage
 
 
 def choose(game, decision, values):
@@ -53,17 +53,14 @@ def main():
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--whiteboard", action="store_true", help="also show every edit to the plans and actions")
     parser.add_argument("--ignore-missing", action="store_true", help="play cards without rules as if they had no text")
-    parser.add_argument("--coverage", action="store_true", help="only list which cards have rules")
+    parser.add_argument("--coverage", action="store_true", help="only say which cards have no rules, and why")
     args = parser.parse_args()
     with open(args.deck) as file:
         deck = json.load(file)
 
-    found = coverage(deck)
+    print(*describe_coverage(deck), sep="\n")
     if args.coverage:
-        for state, cards in found.items():
-            print(f"{state} ({len(cards)}): {', '.join(sorted(cards))}\n")
         return
-    print(f"{len(found['covered'])} card faces have rules; {len(found['missing']) + len(found['outdated'])} don't.")
 
     game = Game([deck] * args.players, args.seed, unsupported="blank" if args.ignore_missing else "uncastable")
     if args.whiteboard:

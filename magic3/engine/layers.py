@@ -3,8 +3,14 @@
 An effect fact has: source, timestamp, duration ("source" or "turn"), affects, and operations by layer, e.g.
   affects={"types": "Creature", "controller": "you"}  operations={"7c": {"power": 1, "toughness": 1}}
   affects={"attached": "source"}  whatever the source is attached to
-Not built yet: layers 1 and 3, and one effect depending on another (rule 613.8).
+  (controller may be "you" or "opponent", seen from the source)
+A permanent that is a copy (layer 1) already has the other card's data when this begins.
+Not built yet: layer 3, and one effect depending on another (rule 613.8).
 """
+from ..parser.words import CREATURE_TYPES
+
+ALL_CREATURE_TYPES = sorted(CREATURE_TYPES)
+KEYWORD_COUNTERS = set("indestructible flying deathtouch haste hexproof lifelink menace reach trample vigilance".split())
 LAYERS = ["1a", "1b", "2", "3", "4", "5", "6", "7a", "7b", "7c", "7d"]
 
 
@@ -14,6 +20,10 @@ def characteristics(state, effects):
     effects = sorted(effects, key=lambda e: e["timestamp"])
     affected = {}  # an effect keeps the objects it first applied to in later layers (rule 613.6)
     for layer in LAYERS:
+        if layer == "6":  # keyword counters (rule 122.1b)
+            for obj in state.permanents():
+                if given := [name for name, many in obj.counters.items() if many and name in KEYWORD_COUNTERS]:
+                    _apply(layer, {"add-keywords": given}, result[obj.id])
         for effect in effects:
             if layer in effect["operations"]:
                 if effect.id not in affected:
@@ -28,12 +38,17 @@ def characteristics(state, effects):
     return result
 
 
+def subtypes_of(face, keywords):
+    """Changeling makes a card every creature type (rule 702.73a)."""
+    return list(face["subtypes"]) + ([t for t in ALL_CREATURE_TYPES if t not in face["subtypes"]] if "changeling" in keywords else [])
+
+
 def _printed(obj):
     face = obj.printed
     return {
         "id": obj.id, "card": obj.key, "name": face["name"], "controller": obj.controller,
         "owner": obj.card.owner, "timestamp": obj.timestamp, "tapped": obj.tapped,
-        "supertypes": list(face["supertypes"]), "types": list(face["types"]), "subtypes": list(face["subtypes"]),
+        "supertypes": list(face["supertypes"]), "types": list(face["types"]), "subtypes": subtypes_of(face, obj.keywords),
         "colors": list(face["colors"]),
         "keywords": obj.keywords + obj.granted,
         "attached-to": (obj.host or {}).get("object"), "attached-player": (obj.host or {}).get("player"),
@@ -56,8 +71,8 @@ def _affected(effect, objects):
                 ok = obj is not source
             elif name == "attached":
                 ok = source is not None and obj["id"] == source["attached-to"]
-            elif name == "controller" and value == "you":
-                ok = source is not None and obj["controller"] == source["controller"]
+            elif name == "controller" and value in ("you", "opponent"):
+                ok = source is not None and (obj["controller"] == source["controller"]) == (value == "you")
             else:
                 ok = value in obj[name] if isinstance(obj[name], list) else value == obj[name]
             if not ok:
@@ -74,6 +89,8 @@ def _apply(layer, operation, obj):
         verb, _, field = name.partition("-")
         if layer == "2" and name == "controller" or layer in ("7a", "7b") and name in ("power", "toughness"):
             obj[name] = value
+        elif layer == "7a" and name in ("add-power", "add-toughness"):  # for "equal to the number of", one effect for each
+            obj[field] += value
         elif layer == "7c" and name in ("power", "toughness"):
             obj[name] += value
         elif layer == "6" and name == "lose-all":

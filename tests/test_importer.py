@@ -1,8 +1,12 @@
+import contextlib
 import copy
+import io
 import json
+import tempfile
 import unittest
 from pathlib import Path
 
+from magic3.importer.__main__ import main
 from magic3.importer.cards import convert_card
 from magic3.importer.deck import CardsNotFound, build_deck, check_deck
 from magic3.importer.scryfall import Scryfall
@@ -259,6 +263,18 @@ class CheckTest(unittest.TestCase):
                      ("Tymna the Weaver", "Rose Tyler")):
             text = "".join(f"1 {name} *CMDR*\n" for name in pair) + "98 Relentless Rats"
             self.assertEqual(len(self.check(text, black)), 1, pair)
+
+
+class CommandLineTest(unittest.TestCase):
+    def test_import_prints_what_the_rules_cover(self):
+        def transport(url, body):
+            return 200, {"data": [CARDS["Tarmogoyf"]], "not_found": []}
+        with tempfile.TemporaryDirectory() as folder:
+            source, saved = Path(folder) / "list.txt", Path(folder) / "deck.json"
+            source.write_text("1 Tarmogoyf\n")
+            with contextlib.redirect_stdout(io.StringIO()) as printed:
+                self.assertEqual(main([str(source), "-o", str(saved)], transport, lambda seconds: None), 0)
+        self.assertRegex(printed.getvalue(), r"Rules for \d of \d card faces")
 
 
 if __name__ == "__main__":

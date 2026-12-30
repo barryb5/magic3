@@ -88,9 +88,11 @@ def commanders_to_return(game):
 
 
 def tokens_out_of_play(game):
-    """Tokens anywhere but the battlefield, and copies of spells anywhere but the stack (rules 704.5d and e)."""
+    """Tokens anywhere but the battlefield, and copies of spells anywhere but the stack (rules 704.5d and e). The copy that a
+    prepared permanent made stays in exile while it is prepared."""
+    waiting = {obj.prepared for obj in game.state.objects.values()}
     for obj in game.state.objects.values():
-        if obj.card and obj.card.token and obj.zone not in ("battlefield", "stack", "phased-out"):
+        if obj.card and obj.card.token and obj.zone not in ("battlefield", "stack", "phased-out") and obj.id not in waiting:
             yield {"action": "cease", "object": obj.id}
 
 

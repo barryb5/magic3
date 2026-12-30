@@ -4,10 +4,12 @@ The engine lists every attack and block the basic rules allow, as `action` facts
 keyword or effect forbids. state.attacks holds what was declared: attacker ID -> Attack.
 Rules also post `obeys` facts, saying which options would meet a requirement such as goad, and `limit` facts, saying how
 many creatures may block one attacker. A player is then offered only what can still end in a legal declaration.
-Not built yet: limits on a whole group of attackers, costs to attack or block, and blocking several attackers at once.
+Not built yet: limits on a whole group of attackers, costs to block, and blocking several attackers at once.
 """
 from collections import defaultdict
 from dataclasses import dataclass, field
+
+from . import announce
 
 
 @dataclass
@@ -26,16 +28,49 @@ def declare_attackers(game):
                and (obj.ready or "haste" in game.look(obj)["keywords"]) for target in targets]
     declared = yield from _declare(game, player, "attack", options, lambda a: (
         f"{game.name(a['object'])} #{a['object']} attacks " + (
-            f"{game.name(a['attacked'])} #{a['attacked']}" if "attacked" in a else f"player {a['defender']}")))
+            f"{game.name(a['attacked'])} #{a['attacked']}" if "attacked" in a else f"player {a['defender']}")
+        + (", paying " + "".join(f"{{{s}}}" for s in a["cost"]) if "cost" in a else "")))
     state.attacks = {a["object"]: Attack(a["defender"], a.get("attacked")) for a in declared}
     yield from game.carry_out([{"action": "tap", "object": a["object"]} for a in declared
                                if "vigilance" not in game.look(state.objects[a["object"]])["keywords"]])
+    if ways := any("cost" in a for a in declared) and _attack_payments(game, player, declared):
+        payment = ways[0]
+        if len(ways) > 1:
+            payment = yield from game.ask(player, "payment", "How will you pay?", [(announce._price(way), way) for way in ways])
+        yield from game.pay(player, payment)
     for a in declared:
         game.happened("attack", object=a["object"], card=a["card"], defender=a["defender"], by=player,
                       amount=len(declared), **({"attacked": a["attacked"]} if "attacked" in a
                                                else {"player": a["defender"]}))
     game._react()
     return bool(declared)
+
+
+def _attack_payments(game, player, attacks):
+    """The ways to pay for these attacks together. Attackers tap first, so most can't tap for mana (rules 508.1f to j)."""
+    tapped = {a["object"] for a in attacks if "vigilance" not in game.look(game.state.objects[a["object"]])["keywords"]}
+    return announce.payments(game, {"action": "attack", "player": player, "object": None},
+                             [symbol for a in attacks for symbol in a.get("cost", [])], tapped=tapped)
+
+
+def join(game, obj, attack):
+    """This creature enters attacking the same thing, though it never attacked (rule 508.4). It isn't blocked."""
+    if "Creature" in obj.printed["types"] and not game.state.players[attack.defender].lost \
+            and (attack.attacked is None or attack.attacked in game.state.objects):
+        decided = game.state.step not in ("begin-combat", "declare-attackers")
+        game.state.attacks[obj.id] = Attack(attack.defender, attack.attacked, False if decided else None)
+
+
+def enter_attacking(game, obj):
+    """Its controller chooses what it attacks. Only the active player's creatures can, and only during combat (rule 508.4)."""
+    state, player = game.state, obj.controller
+    if player != state.active or state.step not in ("begin-combat", "declare-attackers", "declare-blockers", "first-strike-damage",
+                                                     "combat-damage", "end-combat"):
+        return
+    options = [(game.name(target["attacked"]) if "attacked" in target else f"Player {target['defender']}", target)
+               for defender in state.turn_order()[1:] for target in _what_may_be_attacked(game, defender)]
+    target = options[0][1] if len(options) == 1 else (yield from game.ask(player, "attack", f"What does {game.name(obj.id)} attack?", options))
+    join(game, obj, Attack(target["defender"], target.get("attacked")))
 
 
 def _what_may_be_attacked(game, defender):
@@ -83,11 +118,29 @@ def _declare(game, player, kind, options, label):
         game.board.post("action", id=n, **option)
     game.nap()
     left = [dict(fact.fields) for fact in game.board.facts("action")]
-    plan = Plan(left, game.board.facts("obeys"), game.board.facts("limit"))
-    for fact_kind in ("action", "obeys", "limit"):
+    costs = defaultdict(list)
+    for fact in game.board.facts("attack-cost"):
+        costs[fact["option"]] += [str(symbol) for symbol in fact["cost"]]
+    for option in left:
+        if costs[option["id"]]:
+            option["cost"] = costs[option["id"]]
+    # Nobody has to pay to meet a requirement (rule 508.1d).
+    obeys = [fact for fact in game.board.facts("obeys") if not costs[fact["option"]]]
+    plan = Plan(left, obeys, game.board.facts("limit"))
+    for fact_kind in ("action", "obeys", "limit", "attack-cost"):
         game.board.clear(fact_kind)
+    if any(costs.values()):
+        game.find_actions(player)  # which leaves in game.sources what can make mana
+    must = [option for option in left if any(fact["option"] == option["id"] for fact in obeys)]
     declared = []
-    while left := plan.allowed(left):
+
+    def affordable(option):
+        picks = [*declared, option]
+        if not any("cost" in a for a in picks):
+            return True
+        also = {a["object"]: a for a in must if "cost" not in a and a["object"] not in {p["object"] for p in picks}}
+        return bool(_attack_payments(game, player, [*picks, *also.values()]))
+    while left := [option for option in plan.allowed(left) if affordable(option)]:
         may_stop = [("Done", {"action": "done"})] if plan.may_stop() else []
         pick = yield from game.ask(player, kind, f"Declare {kind}ers.", [(label(a), a) for a in left] + may_stop)
         if pick["action"] == "done":

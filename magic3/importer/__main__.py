@@ -5,6 +5,7 @@ import sys
 import time
 from pathlib import Path
 
+from ..engine.rules import describe_coverage
 from .deck import CardsNotFound, build_deck, card_key, check_deck
 from .scryfall import ApiError, Scryfall, http_json
 from .sources import DecklistError, archidekt_deck_id, parse_archidekt, parse_text
@@ -48,6 +49,7 @@ def main(argv=None, transport=http_json, sleep=time.sleep):
         print(f"Skipped {decklist.skipped} cards listed outside the deck, such as a maybeboard.")
     for warning in decklist.warnings + check_deck(deck):
         print("Warning:", warning)
+    print(*describe_coverage(deck), sep="\n")
     print("Saved to", path)
     return 0
 

@@ -14,6 +14,11 @@ def face_keywords(data, face):
     return [k for k in data["keywords"] if len(data["faces"]) == 1 or k.lower() in text]
 
 
+def prepare_spell(data):
+    """The card data that a prepared permanent copies its spell from, or None. The spell is its second side."""
+    return data if data["layout"] == "prepare" else data.get("prepares")
+
+
 @dataclass
 class Card:
     """A physical card. It keeps its ID all game, unlike the objects that represent it."""
@@ -42,11 +47,15 @@ class GameObject:
     ability: dict | None = None  # for an ability on the stack: its name, source and event
     choices: dict = field(default_factory=dict)  # for a spell or ability on the stack: modes, x, paid, targets
     cast: dict = field(default_factory=dict)  # for a permanent: x, paid and cast-from, from the spell it was
+    adventured: bool = False  # exiled by its Adventure, so its owner may cast the other side
+    prepared: int | None = None  # for a prepared permanent, the copy of its spell that waits in exile (rule 723.3c)
     exile_instead: bool = False  # goes to exile when it would go to a graveyard from the stack
     suspended: bool = False
     level: int = 1  # for a Class
     host: dict | None = None  # what an Aura or Equipment is attached to: {"object": 7} or {"player": 0}
     color: str | None = None  # chosen as it entered
+    kind: str | None = None  # the creature type chosen as it entered
+    copy_of: dict | None = None  # for a permanent that is a copy, the card data it has instead of its own
     protector: int | None = None  # for a battle, the player who defends it
     loyalty_turn: int | None = None  # the last turn one of its loyalty abilities was activated
     foretold: int | None = None  # the turn it was foretold
@@ -55,8 +64,12 @@ class GameObject:
     phased: dict | None = None  # while phased out: {"by": the player who controlled it} or {"with": what it is attached to}
 
     @property
+    def data(self):
+        return self.copy_of or self.card.data
+
+    @property
     def printed(self):
-        return self.card.data["faces"][self.face]
+        return self.copy_of["faces"][0] if self.copy_of else self.card.data["faces"][self.face]
 
     @property
     def key(self):
@@ -66,7 +79,7 @@ class GameObject:
     @property
     def keywords(self):
         """The card's own, as card rules write them: lower case, with hyphens."""
-        return [k.lower().replace(" ", "-") for k in face_keywords(self.card.data, self.face)]
+        return [k.lower().replace(" ", "-") for k in face_keywords(self.data, 0 if self.copy_of else self.face)]
 
     def how_cast(self):
         """What a permanent remembers of the spell that became it (rule 400.7d)."""
@@ -75,7 +88,7 @@ class GameObject:
     @property
     def mana_value(self):
         """X counts only while the spell is on the stack (rule 202.3e)."""
-        face = self.card.data["faces"][0] if self.card.data["layout"] == "transform" else self.printed  # rule 202.3b
+        face = self.data["faces"][0] if self.data["layout"] == "transform" else self.printed  # rule 202.3b
         cost = face["manaCost"]
         return cost["manaValue"] + cost["symbols"].count("X") * self.choices.get("x", 0) if cost else 0
 
@@ -105,6 +118,7 @@ class State:
         self.zones = {}  # (zone, owner or None) -> object IDs. The last is the top of a library or the stack.
         self.pending = []  # triggered abilities waiting to go on the stack
         self.became = {}  # old object ID -> its ID after changing zones
+        self.gone = {}  # what has left the battlefield or the stack, as they were, by their ID
         self.turn = 0
         self.active = 0
         self.winner = None  # set if an effect says that a player wins
@@ -159,6 +173,8 @@ class State:
         return new
 
     def remove(self, obj):
+        if obj.zone in ("battlefield", "stack"):
+            self.gone[obj.id] = obj
         del self.objects[obj.id]
         self.zone(obj.zone, obj.card and obj.card.owner).remove(obj.id)
 

@@ -86,6 +86,13 @@
    =>
    (retract ?line))
 
+; The number in a shared ability's name, such as 3 in storm-3, or FALSE. A card's own abilities can start with the same
+; word, as storm-kiln-artist-1 does.
+(deffunction number-after (?prefix ?name)
+   (if (neq (str-index ?prefix ?name) 1) then (return FALSE))
+   (bind ?rest (string-to-field (sub-string (+ (str-length ?prefix) 1) (str-length ?name) ?name)))
+   (if (integerp ?rest) then ?rest else FALSE))
+
 ; Ward, as the keyword ward-2: whenever this becomes the target of a spell or ability an opponent controls, counter it
 ; unless that player pays {2}. Two wards with the same cost on one permanent count as one.
 (deffunction ward-cost (?word)
@@ -152,6 +159,25 @@
 (defrule defender
    ?action <- (action (action attack) (object ?p))
    (permanent (id ?p) (keywords $? defender $?))
+   =>
+   (retract ?action))
+
+; "Can't attack", "can't block" and "can't be blocked", given as keywords like those for being made to attack
+(defrule keyword-cant-attack
+   ?action <- (action (action attack) (object ?p))
+   (permanent (id ?p) (keywords $? cant-attack $?))
+   =>
+   (retract ?action))
+
+(defrule keyword-cant-block
+   ?action <- (action (action block) (object ?p))
+   (permanent (id ?p) (keywords $? cant-block $?))
+   =>
+   (retract ?action))
+
+(defrule keyword-cant-be-blocked
+   ?action <- (action (action block) (attacker ?p))
+   (permanent (id ?p) (keywords $? cant-be-blocked $?))
    =>
    (retract ?action))
 
@@ -277,3 +303,180 @@
    =>
    (assert (todo (action move) (object ?p) (to exile)))
    (assert (todo (action cast) (object ?p) (player ?c) (face 1))))
+
+; --- Keywords that trigger ---
+
+; Prowess: whenever you cast a noncreature spell, this gets +1/+1 until end of turn.
+(defrule prowess-trigger
+   (happened (id ?event) (action cast) (player ?c) (object ?spell))
+   (stack-item (id ?spell) (types $?types&:(not (member$ Creature ?types))))
+   (permanent (id ?p) (controller ?c) (keywords $? prowess $?) (left FALSE))
+   =>
+   (assert (trigger-pending (ability prowess) (source ?p) (controller ?c) (event ?event))))
+
+(defrule prowess-resolve
+   (resolving (ability prowess) (source ?p) (timestamp ?t))
+   (permanent (id ?p) (left FALSE))
+   =>
+   (assert (effect (source nil) (timestamp ?t) (duration turn) (affects ?p) (operations layer 7c power 1 toughness 1))))
+
+; Increment: whenever you cast a spell, if you spent more mana on it than this creature's power or toughness, put a +1/+1
+; counter on this creature. It is checked again as it resolves.
+(defrule increment-trigger
+   (happened (id ?event) (action cast) (player ?c) (object ?spell))
+   (stack-item (id ?spell) (spent ?n))
+   (permanent (id ?p) (controller ?c) (keywords $? increment $?) (power ?power) (toughness ?toughness&:(> ?n (min ?power ?toughness))) (left FALSE))
+   =>
+   (assert (trigger-pending (ability (sym-cat increment- ?n)) (source ?p) (controller ?c) (event ?event))))
+
+(defrule increment-resolve
+   (resolving (ability ?ability) (source ?p))
+   (test (number-after "increment-" ?ability))
+   (permanent (id ?p) (left FALSE) (power ?power) (toughness ?toughness))
+   (test (> (number-after "increment-" ?ability) (min ?power ?toughness)))
+   =>
+   (assert (todo (action add-counters) (object ?p) (counters +1/+1 1))))
+
+; Storm: when you cast this, copy it for each spell cast before it this turn.
+(defrule storm-trigger
+   (happened (id ?event) (action cast) (player ?c) (object ?spell))
+   (stack-item (id ?spell) (keywords $? storm $?))
+   =>
+   (bind ?before -1)
+   (do-for-all-facts ((?p player)) TRUE (bind ?before (+ ?before ?p:spells)))
+   (if (> ?before 0) then
+      (assert (trigger-pending (ability (sym-cat storm- ?before)) (source ?spell) (controller ?c) (event ?event) (about ?spell)))))
+
+(defrule storm-resolve
+   (resolving (ability ?ability) (controller ?c) (about ?spell))
+   (test (number-after "storm-" ?ability))
+   =>
+   (loop-for-count (number-after "storm-" ?ability) do
+      (assert (todo (action copy) (object ?spell) (player ?c)))))
+
+; Cascade: when you cast this, exile cards from the top of your library until you exile a nonland card that costs less.
+; You may cast it without paying its mana cost. Put the rest on the bottom in a random order.
+(defrule cascade-trigger
+   (happened (id ?event) (action cast) (player ?c) (object ?spell))
+   (stack-item (id ?spell) (keywords $? cascade $?) (mana-value ?n))
+   =>
+   (assert (trigger-pending (ability (sym-cat cascade- ?n)) (source ?spell) (controller ?c) (event ?event))))
+
+(defrule cascade-resolve
+   (resolving (ability ?ability) (controller ?c))
+   (test (number-after "cascade-" ?ability))
+   =>
+   (assert (todo (action dig-until) (player ?c) (without Land) (ability cast-cascaded)
+                 (amount (- (number-after "cascade-" ?ability) 1)))))
+
+(defrule cast-cascaded
+   (resolving (ability cast-cascaded) (controller ?c))
+   (chosen (object ?card))
+   =>
+   (assert (todo (action cast) (object ?card) (player ?c))))
+
+; Evoke: if this was cast for its evoke cost, sacrifice it when it enters.
+(defrule evoke-trigger
+   (happened (id ?event) (action enter-battlefield) (object ?p))
+   (permanent (id ?p) (controller ?c) (paid evoke))
+   =>
+   (assert (trigger-pending (ability evoke) (source ?p) (controller ?c) (event ?event))))
+
+(defrule evoke-resolve
+   (resolving (ability evoke) (source ?p) (controller ?c))
+   (permanent (id ?p) (controller ?c) (left FALSE))
+   =>
+   (assert (todo (action sacrifice) (object ?p))))
+
+; --- Vehicles and Spacecraft ---
+
+(defrule crew-choices
+   (picking (id ?id) (ability ?ability) (controller ?c))
+   (test (number-after "crew-" ?ability))
+   (permanent (id ?p) (controller ?c) (types $? Creature $?) (tapped FALSE))
+   =>
+   (assert (may-pick (for ?id) (object ?p))))
+
+; Teamwork: as an additional cost, you may tap creatures with this much power. As with crew, one that has just come may tap.
+(defrule teamwork-choices
+   (picking (id ?id) (ability ?ability) (controller ?c))
+   (test (number-after "teamwork-" ?ability))
+   (permanent (id ?p) (controller ?c) (types $? Creature $?) (tapped FALSE))
+   =>
+   (assert (may-pick (for ?id) (object ?p))))
+
+; Sneak: in your declare blockers step, return an unblocked attacker you control to hand and pay the sneak cost instead.
+(deffacts sneak
+   (object-cost (ability sneak) (does return)))
+
+(defrule sneak-choices
+   (picking (id ?id) (ability sneak) (controller ?c))
+   (permanent (id ?p) (controller ?c) (attacking ~nil) (blocked FALSE))
+   =>
+   (assert (may-pick (for ?id) (object ?p))))
+
+; It becomes an artifact creature until end of turn.
+(defrule crew-resolve
+   (resolving (ability crew) (source ?p) (timestamp ?t))
+   (permanent (id ?p) (left FALSE))
+   =>
+   (assert (effect (source nil) (timestamp ?t) (duration turn) (affects ?p) (operations layer 4 add-types Artifact Creature))))
+
+; Station: tap another untapped creature you control to put charge counters equal to its power on this, as a sorcery.
+(deffacts station-cost
+   (object-cost (ability station-creature) (does tap)))
+
+(defrule station-choices
+   (picking (id ?id) (ability station-creature) (controller ?c) (source ?self))
+   (permanent (id ?p&~?self) (controller ?c) (types $? Creature $?) (tapped FALSE))
+   =>
+   (assert (may-pick (for ?id) (object ?p))))
+
+(defrule station
+   (choosing (player ?c))
+   (permanent (id ?p) (card ?card) (controller ?c) (keywords $? station $?) (left FALSE))
+   =>
+   (assert (action (action activate) (player ?c) (object ?p) (card ?card) (ability station) (pay-with station-creature)
+                   (speed sorcery))))
+
+(defrule station-resolve
+   (resolving (ability station) (source ?p) (paid-with ?creature))
+   (permanent (id ?creature) (power ?power))
+   =>
+   (assert (todo (action add-counters) (object ?p) (counters charge (max 0 ?power)))))
+
+; --- Earthbend, on a land that notes say was earthbent: (note (name earthbent) (data ?land) (player ?c)) ---
+
+(deffunction earthbend (?land ?player ?timestamp)
+   (assert (effect (source nil) (timestamp ?timestamp) (duration always) (affects ?land)
+                   (operations layer 4 add-types Creature layer 6 add-keywords haste layer 7b power 0 toughness 0)))
+   (assert (note (name earthbent) (data ?land) (player ?player))))
+
+(defrule earthbent-trigger
+   ?note <- (note (name earthbent) (data ?land) (player ?c))
+   (happened (id ?event) (from battlefield) (to graveyard|exile) (was ?land) (object ?card))
+   =>
+   (retract ?note)
+   (assert (trigger-pending (ability earthbend-return) (source ?land) (controller ?c) (event ?event) (about ?card))))
+
+(defrule earthbent-return
+   (resolving (ability earthbend-return) (controller ?c) (about ?card))
+   (zone-card (id ?card))
+   =>
+   (assert (todo (action move) (object ?card) (to battlefield) (controller ?c) (tapped TRUE))))
+
+; --- The Jace token of "Empower Jace" ---
+
+(deffacts jace-token
+   (loyalty-ability (card jace) (does jace-surveil) (loyalty -1))
+   (loyalty-ability (card jace) (does jace-draw) (loyalty -3)))
+
+(defrule jace-surveil
+   (resolving (ability jace-surveil) (controller ?c))
+   =>
+   (assert (todo (action surveil) (player ?c) (count 1))))
+
+(defrule jace-draw
+   (resolving (ability jace-draw) (controller ?c))
+   =>
+   (assert (todo (action draw) (player ?c) (count 1))))

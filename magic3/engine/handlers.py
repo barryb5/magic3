@@ -5,7 +5,10 @@ One that needs a player's choice is a generator, like the engine itself.
 """
 from copy import deepcopy
 
-from . import announce, attachments
+from . import announce, attachments, combat
+from .state import prepare_spell
+
+KINDS = ("types", "subtypes", "supertypes", "colors")
 
 
 def move(game, line):
@@ -13,14 +16,22 @@ def move(game, line):
     if obj is None:
         return  # it has already left, so nothing can move it
     origin = obj.zone
+    if obj.card and obj.card.token and origin not in ("battlefield", "stack") and line["to"] != "stack":
+        return  # a token that has left can't go anywhere else (rule 111.8)
     how_cast = obj.how_cast() if origin == "stack" else {}
+    copied = game.arriving(obj, line) if line["to"] == "battlefield" and line.get("copy") in game.state.objects else None
     if origin == "battlefield":
         game.departed[obj.id] = game.state.last_known[obj.id] = {**game.picture_of(obj), "left": True}
     below = float("inf") if line.get("bottom") else line.get("position", 1) - 1
     new = game.state.move(obj, line["to"], line.get("controller"), line.get("face", 0), below)
     new.tapped = line.get("tapped", False)
     if line["to"] == "battlefield":
-        new.cast, new.host, new.color = how_cast, attachments.host_in(line), line.get("color")
+        new.cast, new.host, new.color, new.kind = how_cast, attachments.host_in(line), line.get("color"), line.get("chosen-type")
+        new.copy_of = copied
+        if attack := obj.choices.get("attacks"):
+            new.tapped = True
+            combat.join(game, new, attack)
+        _enter_prepared(game, new)
         for kind, name in (("Planeswalker", "loyalty"), ("Battle", "defense")):
             if kind in new.printed["types"]:
                 new.counters[name] = (new.printed.get(name) or {}).get("value") or 0
@@ -30,8 +41,31 @@ def move(game, line):
         new.suspended = line.get("suspend", False)
     game.happened("enter-battlefield" if line["to"] == "battlefield" else "move", object=new.id, was=obj.id,
                   card=new.key, player=obj.card.owner, **{"from": origin, "to": line["to"]})
+    if line["to"] == "battlefield" and line.get("counters"):
+        game.happened("add-counters", object=new.id, counters=dict(line["counters"]))  # rule 122.6
     if new.host:
         attachments.report(game, "attach", new)
+
+
+def _enter_prepared(game, obj):
+    if game.rules.stated("enters-prepared", obj.key):
+        prepare(game, {"object": obj.id})
+
+
+def prepare(game, line):
+    """Puts a copy of this permanent's spell in exile, for its controller to cast. Nothing happens if it has no such spell or
+    is already prepared (rule 723.3)."""
+    obj = game.state.objects.get(line["object"])
+    if obj and obj.zone == "battlefield" and obj.prepared is None and (data := prepare_spell(obj.data)):
+        obj.prepared = game.state.add_token(obj.controller, data, "exile", face=1).id
+        game.happened("prepare", object=obj.id)
+
+
+def unprepare(game, line):
+    obj = game.state.objects.get(line["object"])
+    if obj and obj.prepared is not None:
+        obj.prepared = None
+        game.happened("unprepare", object=obj.id)
 
 
 def attach(game, line):
@@ -97,16 +131,22 @@ def _set_tapped(game, line, tapped):
 
 
 def add_mana(game, line):
+    if not line.get("mana"):
+        return  # for each of nothing
     game.state.players[line["player"]].pool += line["mana"]
     game.happened("add-mana", player=line["player"], mana=line["mana"], source=line.get("source"))
 
 
 def gain_life(game, line):
+    if line["amount"] == 0:
+        return  # nothing happens (rule 119.9)
     game.state.players[line["player"]].life += line["amount"]
     game.happened("gain-life", player=line["player"], amount=line["amount"])
 
 
 def lose_life(game, line):
+    if line["amount"] == 0:
+        return
     game.state.players[line["player"]].life -= line["amount"]
     game.happened("lose-life", player=line["player"], amount=line["amount"])
 
@@ -114,7 +154,8 @@ def lose_life(game, line):
 def damage(game, line):
     """Damage from `source` to a `player` or an `object`. Set `combat` for combat damage."""
     source = game.state.objects.get(line["source"])
-    keywords = game.look(source)["keywords"] if source and source.zone == "battlefield" else []
+    seen = game.look(source) if source and source.zone == "battlefield" else game.state.last_known.get(line["source"]) or {"keywords": []}
+    keywords = seen["keywords"]
     event = {name: line[name] for name in ("player", "object") if name in line}
     if "player" in line:
         if line.get("combat") and source and source.card.commander:
@@ -132,7 +173,7 @@ def damage(game, line):
             if kind in types:
                 follow.append({"action": "add-counters", "object": obj.id, "counters": {name: -line["amount"]}})
     if "lifelink" in keywords:
-        follow.append({"action": "gain-life", "player": game.look(source)["controller"], "amount": line["amount"]})
+        follow.append({"action": "gain-life", "player": seen["controller"], "amount": line["amount"]})
     game.happened("damage", source=line["source"], amount=line["amount"], combat=line.get("combat", False), **event)
     return follow
 
@@ -226,7 +267,7 @@ def counter(game, line):
 def copy(game, line):
     """Copies a spell or ability. The copy keeps the original's choices, but its controller may choose new targets
     (rule 707.10)."""
-    obj = game.state.objects.get(line["object"])
+    obj = game.state.objects.get(line["object"]) or game.state.gone.get(line["object"])  # as it last was (rule 608.2h)
     if obj is None or obj.zone != "stack":
         return
     if obj.card:
@@ -272,8 +313,16 @@ def cast(game, line):
 
 
 def _is_any(face, line):
-    """Whether this side of a card has one of the line's types, and one of its supertypes."""
-    return all(set(line[field]) & set(face[field]) for field in ("types", "supertypes") if field in line)
+    """Whether this side of a card has one of the line's types, one of its subtypes, and so on, and no type in `without`."""
+    return all(set(line[field]) & set(face[field]) for field in KINDS if field in line) \
+        and not set(line.get("without") or []) & set(face["types"]) \
+        and all(face.get(size) and (face[size]["value"] or 0) <= line[size] for size in ("power", "toughness") if size in line)
+
+
+def _fits(game, id, line):
+    """The same for a card, which must also have a mana value of at most the line's `amount`."""
+    obj = game.state.objects[id]
+    return _is_any(obj.printed, line) and obj.mana_value <= line.get("amount", float("inf"))
 
 
 # --- Choices made while something resolves. Each one ends by running the rules for a further step of the effect. ---
@@ -283,14 +332,24 @@ def then(game, line, **found):
     yield from game.follow_rules({**game.resolving, "ability": line["ability"], **found})
 
 
+def choose_together(game, lines):
+    """Each of these players chooses, and then the next step runs once with everything chosen."""
+    chosen = []
+    for line in lines:
+        chosen += yield from choose(game, line)
+    yield from then(game, lines[0], chosen=chosen)
+
+
 def choose(game, line):
     """Between `least` and `count` of these `objects`, or of whatever rules say may be picked for this line's `ability`.
-    Not targets."""
+    With `from` hand, they are the cards there of the line's types. Not targets."""
     player = line["player"]
     if game.state.players[player].lost:
-        return
+        return []
     if "objects" in line:
         left = [{"object": id} for id in line["objects"] if id in game.state.objects]
+    elif line.get("from") == "hand":
+        left = [{"object": id} for id in game.state.zone("hand", player) if _fits(game, id, line)]
     else:
         found, = announce.candidates(game, [{**game.resolving, "ability": line["ability"], "controller": player}])
         left = found[1]
@@ -304,7 +363,7 @@ def choose(game, line):
             break
         left.remove(pick)
         chosen.append(pick)
-    yield from then(game, line, chosen=chosen)
+    return chosen
 
 
 def choose_color(game, line):
@@ -312,12 +371,16 @@ def choose_color(game, line):
 
 
 def offer(game, line):
-    """ "You may", with or without a price. Runs `ability` if they accept and `otherwise` if they don't or can't."""
-    player, accepted = line["player"], False
+    """ "You may", with or without a price: mana, or objects as in `pay-with`. Runs `ability` if they accept and `otherwise`
+    if they don't or can't."""
+    player, accepted, found = line["player"], False, {}
     if not game.state.players[player].lost:
         action = {"action": "offer", "player": player, "object": None}
-        cost = line.get("cost", [])
-        if cost:
+        cost, objects = line.get("cost", []), []
+        if "pay-with" in line:
+            action.update({"object": game.resolving.get("source"), "pay-with": line["pay-with"]})
+            objects, = announce._object_costs(game, [action])
+        if cost or objects:
             game.find_actions(player, free=[])
             if line.get("waterbend"):
                 for obj in game.state.permanents():
@@ -326,16 +389,20 @@ def offer(game, line):
                     if helps and seen["controller"] == player and not obj.tapped:
                         game.sources.setdefault(obj.id, []).append(
                             {"action": "waterbend", "object": obj.id, "adds": [["waterbend"]]})
-        ways = announce.payments(game, action, cost) if cost else [None]
-        if ways:
+        ways = announce.ways_to_pay(game, action, cost, objects) if cost or objects else [None]
+        if ways and all(len(part.options) >= part.missing(0) for part in objects):
             label = "Pay " + "".join(f"{{{s}}}" for s in cost) if cost else "Yes"
             answer = yield from game.ask(player, "offer", line.get("reason", "Do it?"), [
                 (label, {"accept": True}), ("Don't", {"accept": False})])
             accepted = answer["accept"]
-            if accepted and cost:
-                yield from game.pay(player, ways[0])
+            if accepted and (cost or objects):
+                payment = ways[0]
+                if objects:
+                    payment = yield from announce._choose_objects(game, action, cost, objects, 0, announce._price(payment))
+                    found["paid-with"] = [id for part in objects for id in part.chosen]
+                yield from game.pay(player, {**payment, "objects": announce._objects(objects)})
     if step := line.get("ability") if accepted else line.get("otherwise"):
-        yield from then(game, {"ability": step})
+        yield from then(game, {"ability": step}, asked=player, **found)
 
 
 def offer_each(game, line):
@@ -358,52 +425,81 @@ def shuffle(game, line):
 
 
 def search(game, line):
-    """For up to `count` cards with these `types` and `supertypes`, which go to `to`. Then shuffles, unless
-    `shuffle` is false."""
+    """For up to `count` cards with these `types`, `subtypes` and `supertypes`, which go to `to`. Then shuffles, unless
+    `shuffle` is false. Cards that go to the library go on top of it once it is shuffled. With `rest`, only the first card
+    goes to `to`, and the others go there."""
     state, player, chosen = game.state, line["player"], []
     if state.players[player].lost:
         return
     while len(chosen) < line["count"]:
         names = {}
         for id in state.library(player):
-            if id not in chosen and _is_any(state.objects[id].printed, line):
+            if id not in chosen and _fits(game, id, line):
                 names.setdefault(game.name(id), id)
         options = [(name, {"object": id}) for name, id in sorted(names.items())]
-        pick = yield from game.ask(player, "search", "Search your library.", [*options, ("Find nothing", {})])
-        if not pick:  # always allowed, because the cards are described (rule 701.23b)
+        if not options or any(kind in line for kind in (*KINDS, "without", "amount", "power")) or line["count"] > 1:
+            options.append(("Find nothing", {}))  # allowed when the cards are described (rule 701.23b)
+        pick = yield from game.ask(player, "search", "Search your library.", options)
+        if not pick:
             break
         chosen.append(pick["object"])
-    yield from game.carry_out([{"action": "move", "object": id, "to": line["to"], "controller": player,
-                                "tapped": line.get("tapped", False)} for id in chosen])
+    moves = [{"action": "move", "object": id, "to": line["to"], "controller": player,
+              "tapped": line.get("tapped", False)} for id in chosen]
+    if "rest" in line:
+        moves[1:] = [{"action": "move", "object": id, "to": line["rest"]} for id in chosen[1:]]
+    if line["to"] == "library":
+        yield from game.carry_out([{"action": "shuffle", "player": player}])
+        return moves
+    yield from game.carry_out(moves)
     if line.get("shuffle", True):
         return [{"action": "shuffle", "player": player}]
 
 
 def dig(game, line):
-    """Looks at the top `count` cards. The player may put one with these `types`, and a mana value of at most `amount`,
-    into `to`. The rest go to `rest`: the graveyard, or the bottom of the library in a random order."""
-    state, player = game.state, line["player"]
+    """Looks at the top `count` cards. The player may put up to `most` of them (one, if not given) with these `types`, and a
+    mana value of at most `amount`, into `to`, and must take `least`. The rest go to `rest`: the graveyard, the bottom of the
+    library in a random order, or the top or bottom in the order the player picks, as "top" or "bottom-ordered"."""
+    state, player, taken = game.state, line["player"], []
     if state.players[player].lost:
         return
     seen = state.library(player)[::-1][:line["count"]]
-    fits = [id for id in seen if _is_any(state.objects[id].printed, line)
-            and state.objects[id].mana_value <= line.get("amount", float("inf"))]
+    shown = ", ".join(game.name(id) for id in seen)
     game.happened("dig", player=player, amount=len(seen))
-    if fits:
-        shown = ", ".join(game.name(id) for id in seen)
-        pick = yield from game.ask(player, "dig", f"You see {shown}. Take one?", [
-            *((game.name(id), {"object": id}) for id in fits), ("Take nothing", {})])
-        if pick:
-            seen.remove(pick["object"])
-            game.happened("reveal", player=player, object=pick["object"], card=state.objects[pick["object"]].key)
-            yield from game.carry_out([{"action": "move", "object": pick["object"], "to": line["to"], "controller": player,
-                                        "tapped": line.get("tapped", False)}])
+    while len(taken) < line.get("most", 1):
+        fits = [id for id in seen if id not in taken and _fits(game, id, line)]
+        if not fits:
+            break
+        options = [(game.name(id), {"object": id}) for id in fits]
+        if len(taken) >= line.get("least", 0):
+            options.append(("Take nothing" if not taken else "No more", {}))
+        pick = yield from game.ask(player, "dig", f"You see {shown}. Take one?", options)
+        if not pick:
+            break
+        taken.append(pick["object"])
+        game.happened("reveal", player=player, object=pick["object"], card=state.objects[pick["object"]].key)
+    if taken:
+        yield from game.carry_out([{"action": "move", "object": id, "to": line["to"], "controller": player,
+                                    "tapped": line.get("tapped", False)} for id in taken])
     library = state.library(player)
-    seen = [id for id in seen if id in library]
+    seen = [id for id in seen if id in library and id not in taken]
     if line["rest"] == "graveyard":
         return [{"action": "move", "object": id, "to": "graveyard"} for id in seen]
-    game.random.shuffle(seen)
-    library[:] = seen + [id for id in library if id not in seen]
+    if line["rest"] == "bottom":
+        game.random.shuffle(seen)
+    elif len(seen) > 1:
+        seen = (yield from _in_order(game, player, seen))
+    left = [id for id in library if id not in seen]
+    library[:] = left + seen[::-1] if line["rest"] == "top" else seen[::-1] + left
+
+
+def _in_order(game, player, ids):
+    """The player puts these in order, the uppermost first."""
+    left, order = list(ids), []
+    while left:
+        pick = yield from game.ask(player, "order", "Which is next from the top?", [(game.name(id), {"object": id}) for id in left])
+        left.remove(pick["object"])
+        order.append(pick["object"])
+    return order
 
 
 def scry(game, line):
@@ -423,12 +519,7 @@ def _look_at_top(game, line, away, label):
             ("Keep it on top", {"keep": True, "object": id}), (label, {"keep": False, "object": id})])
         (kept if pick["keep"] else sent).append(id)
     if len(kept) > 1:  # the first one picked ends up on top
-        order = []
-        while kept:
-            pick = yield from game.ask(player, "order", "Which is next from the top?",
-                                       [(game.name(id), {"object": id}) for id in kept])
-            kept.remove(pick["object"])
-            order.append(pick["object"])
+        order = yield from _in_order(game, player, kept)
         library = state.library(player)
         library[len(library) - len(seen):] = sent + order[::-1]
     if away == "library":
@@ -455,6 +546,24 @@ def to_library(game, line):
     return moves
 
 
+def mill(game, line):
+    """Puts the top `count` cards into the graveyard."""
+    return [{"action": "move", "object": id, "to": "graveyard"} for id in game.state.library(line["player"])[::-1][:line["count"]]]
+
+
+def discard(game, line):
+    """The player picks `count` cards from their hand, or all of them if they have no more than that."""
+    player = line["player"]
+    left, chosen = list(game.state.zone("hand", player)), []
+    if len(left) <= line["count"]:
+        left, chosen = [], left
+    while left and len(chosen) < line["count"]:
+        pick = yield from game.ask(player, "discard", "Discard a card.", [(game.name(id), {"object": id}) for id in left])
+        left.remove(pick["object"])
+        chosen.append(pick["object"])
+    return [{"action": "move", "object": id, "to": "graveyard"} for id in chosen]
+
+
 def exile_top(game, line):
     """Exiles the top `count` cards, then runs `ability` with them as the cards chosen."""
     ids = game.state.library(line["player"])[::-1][:line["count"]]
@@ -466,17 +575,47 @@ def exile_top(game, line):
 # --- Tokens and permanents ---
 
 def create_token(game, line):
-    """With `ability`, that step of the effect follows, with the tokens as what was chosen."""
-    face = {"name": line["name"], "manaCost": None, "oracleText": "", "supertypes": [], "types": line["types"],
-            "subtypes": line.get("subtypes", []), "colors": line.get("colors", []),
-            "power": {"value": line["power"]}, "toughness": {"value": line["toughness"]}}
-    data = {"name": line["name"], "layout": "token", "manaValue": 0, "keywords": line.get("keywords", []),
-            "colorIdentity": [], "faces": [face]}
-    tokens = [game.state.add_token(line["player"], data) for _ in range(line.get("count", 1))]
+    """With `ability`, that step of the effect follows, with the tokens as what was chosen. With `copy`, they are copies of
+    that permanent or card, except for the types, colors, keywords, power and toughness given, and any supertype in `without`."""
+    from .game import copy_data  # game.py imports this file
+    if "copy" in line:
+        obj = game.state.objects.get(line["copy"]) or game.state.gone.get(line["copy"])  # as it last was (rule 608.2h)
+        if obj is None:
+            return
+        data = copy_data(obj, line)
+    else:
+        face = {"name": line["name"], "manaCost": None, "oracleText": "", "supertypes": line.get("supertypes", []), "types": line["types"],
+                "subtypes": line.get("subtypes", []), "colors": line.get("colors", []),
+                **{size: {"value": line[size]} for size in ("power", "toughness") if size in line}}
+        data = {"name": line["name"], "layout": "token", "manaValue": 0, "keywords": line.get("keywords", []),
+                "colorIdentity": [], "faces": [face]}
+    tokens = [game.state.add_token(line["player"], data, tapped=line.get("tapped", False)) for _ in range(line.get("count", 1))]
     for new in tokens:
+        if line.get("attacking"):
+            yield from combat.enter_attacking(game, new)
+        _enter_prepared(game, new)
+        if "Planeswalker" in new.printed["types"] and "copy" in line:
+            new.counters["loyalty"] = (new.printed.get("loyalty") or {}).get("value") or 0
         game.happened("enter-battlefield", object=new.id, card=new.key, player=line["player"], to="battlefield")
     if "ability" in line:
         yield from then(game, line, chosen=[{"object": new.id} for new in tokens])
+
+
+def dig_until(game, line):
+    """Exiles cards from the top until one has these `types` and so on, runs `ability` with it as what was chosen, then puts
+    the rest, and that card if it is still exiled, on the bottom in a random order."""
+    state, player, seen, found = game.state, line["player"], [], None
+    while found is None and state.library(player):
+        top = state.library(player)[-1]
+        fits = _fits(game, top, line)
+        yield from game.carry_out([{"action": "move", "object": top, "to": "exile"}])
+        seen.append(new := state.became.get(top))
+        found = new if fits else None
+    if found in state.objects:
+        yield from then(game, line, chosen=[{"object": found}])
+    left = [id for id in seen if id in state.zone("exile")]
+    game.random.shuffle(left)
+    return [{"action": "move", "object": id, "to": "library", "bottom": True} for id in left]
 
 
 def cease(game, line):
@@ -574,7 +713,7 @@ def end_the_turn(game, line):
 
 
 HANDLERS = {fn.__name__.replace("_", "-"): fn for fn in (
-    move, attach, unattach, destroy, sacrifice, draw, draw_card, tap, untap, add_mana, gain_life, lose_life, damage, add_counters,
+    move, attach, unattach, prepare, unprepare, destroy, sacrifice, draw, draw_card, tap, untap, add_mana, gain_life, lose_life, damage, add_counters,
     choose_protector, keep_one_legend, offer_command_zone, end_turn, lose_game, win_game, add_poison, counter, copy, new_targets, cast, then, choose, choose_color,
-    offer, offer_each, shuffle, search, dig, scry, surveil, to_library, exile_top, create_token, cease, phase_out, phase_in, transform, level_up, extra_turn, skip, extra_phase,
+    offer, offer_each, shuffle, search, dig, scry, surveil, to_library, mill, discard, exile_top, create_token, cease, phase_out, phase_in, dig_until, transform, level_up, extra_turn, skip, extra_phase,
     end_the_turn)}

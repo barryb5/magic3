@@ -1,0 +1,2326 @@
+[
+ {
+  "oracleId": "6ad8011d-3471-4369-9d68-b264cc027487",
+  "scryfallId": "8ee443cc-e17a-493b-9c93-1f9e141a30e4",
+  "name": "Sol Ring",
+  "layout": "normal",
+  "manaValue": 1,
+  "colorIdentity": [],
+  "keywords": [],
+  "producedMana": [
+   "C"
+  ],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Sol Ring",
+    "manaCost": {
+     "raw": "{1}",
+     "symbols": [
+      "1"
+     ],
+     "manaValue": 1
+    },
+    "colors": [],
+    "supertypes": [],
+    "types": [
+     "Artifact"
+    ],
+    "subtypes": [],
+    "oracleText": "{T}: Add {C}{C}."
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "0bc7f093-bef0-4f1a-852c-4b75ebf54838",
+  "scryfallId": "c6b6117c-faab-4bbb-b851-07bd8061ef03",
+  "name": "Arcane Signet",
+  "layout": "normal",
+  "manaValue": 2,
+  "colorIdentity": [],
+  "keywords": [],
+  "producedMana": [
+   "B",
+   "G",
+   "R",
+   "U",
+   "W"
+  ],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Arcane Signet",
+    "manaCost": {
+     "raw": "{2}",
+     "symbols": [
+      "2"
+     ],
+     "manaValue": 2
+    },
+    "colors": [],
+    "supertypes": [],
+    "types": [
+     "Artifact"
+    ],
+    "subtypes": [],
+    "oracleText": "{T}: Add one mana of any color in your commander's color identity."
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "cc187110-1148-4090-bbb8-e205694a39f5",
+  "scryfallId": "4f616706-ec97-4923-bb1e-11a69fbaa1f8",
+  "name": "Counterspell",
+  "layout": "normal",
+  "manaValue": 2,
+  "colorIdentity": [
+   "U"
+  ],
+  "keywords": [],
+  "producedMana": [],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Counterspell",
+    "manaCost": {
+     "raw": "{U}{U}",
+     "symbols": [
+      "U",
+      "U"
+     ],
+     "manaValue": 2
+    },
+    "colors": [
+     "U"
+    ],
+    "supertypes": [],
+    "types": [
+     "Instant"
+    ],
+    "subtypes": [],
+    "oracleText": "Counter target spell."
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "7735eeba-693b-47e2-bd51-414379cf1016",
+  "scryfallId": "400b43aa-c1d2-4435-b863-061f43889422",
+  "name": "Beast Within",
+  "layout": "normal",
+  "manaValue": 3,
+  "colorIdentity": [
+   "G"
+  ],
+  "keywords": [],
+  "producedMana": [],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Beast Within",
+    "manaCost": {
+     "raw": "{2}{G}",
+     "symbols": [
+      "2",
+      "G"
+     ],
+     "manaValue": 3
+    },
+    "colors": [
+     "G"
+    ],
+    "supertypes": [],
+    "types": [
+     "Instant"
+    ],
+    "subtypes": [],
+    "oracleText": "Destroy target permanent. Its controller creates a 3/3 green Beast creature token."
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "c8b143ad-43ec-4e0d-a440-e348daa31391",
+  "scryfallId": "6675632d-d74a-4b1e-8539-ac678d5545a5",
+  "name": "Swiftfoot Boots",
+  "layout": "normal",
+  "manaValue": 2,
+  "colorIdentity": [],
+  "keywords": [
+   "Equip"
+  ],
+  "producedMana": [],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Swiftfoot Boots",
+    "manaCost": {
+     "raw": "{2}",
+     "symbols": [
+      "2"
+     ],
+     "manaValue": 2
+    },
+    "colors": [],
+    "supertypes": [],
+    "types": [
+     "Artifact"
+    ],
+    "subtypes": [
+     "Equipment"
+    ],
+    "oracleText": "Equipped creature has hexproof and haste. (It can't be the target of spells or abilities your opponents control. It can attack and {T} no matter when it came under your control.)\nEquip {1} ({1}: Attach to target creature you control. Equip only as a sorcery.)"
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "8539f295-5d58-4436-a73a-b9277c4c7795",
+  "scryfallId": "b7c47024-5e08-4b17-b41a-7647f8b814b9",
+  "name": "Rampant Growth",
+  "layout": "normal",
+  "manaValue": 2,
+  "colorIdentity": [
+   "G"
+  ],
+  "keywords": [],
+  "producedMana": [],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Rampant Growth",
+    "manaCost": {
+     "raw": "{1}{G}",
+     "symbols": [
+      "1",
+      "G"
+     ],
+     "manaValue": 2
+    },
+    "colors": [
+     "G"
+    ],
+    "supertypes": [],
+    "types": [
+     "Sorcery"
+    ],
+    "subtypes": [],
+    "oracleText": "Search your library for a basic land card, put that card onto the battlefield tapped, then shuffle."
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "495e52e6-4c2b-4574-9474-eadbdcc8b4ac",
+  "scryfallId": "c1aac0f5-1d01-4673-b8d3-878d9a1d423c",
+  "name": "Farseek",
+  "layout": "normal",
+  "manaValue": 2,
+  "colorIdentity": [
+   "G"
+  ],
+  "keywords": [],
+  "producedMana": [],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Farseek",
+    "manaCost": {
+     "raw": "{1}{G}",
+     "symbols": [
+      "1",
+      "G"
+     ],
+     "manaValue": 2
+    },
+    "colors": [
+     "G"
+    ],
+    "supertypes": [],
+    "types": [
+     "Sorcery"
+    ],
+    "subtypes": [],
+    "oracleText": "Search your library for a Plains, Island, Swamp, or Mountain card, put it onto the battlefield tapped, then shuffle."
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "30b24e8e-3b0e-4d8e-90f3-f66eb7c1858c",
+  "scryfallId": "39704000-65d3-4d39-849e-a3b617376bbc",
+  "name": "Eternal Witness",
+  "layout": "normal",
+  "manaValue": 3,
+  "colorIdentity": [
+   "G"
+  ],
+  "keywords": [],
+  "producedMana": [],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Eternal Witness",
+    "manaCost": {
+     "raw": "{1}{G}{G}",
+     "symbols": [
+      "1",
+      "G",
+      "G"
+     ],
+     "manaValue": 3
+    },
+    "colors": [
+     "G"
+    ],
+    "supertypes": [],
+    "types": [
+     "Creature"
+    ],
+    "subtypes": [
+     "Human",
+     "Shaman"
+    ],
+    "oracleText": "When this creature enters, you may return target card from your graveyard to your hand.",
+    "power": {
+     "raw": "2",
+     "value": 2
+    },
+    "toughness": {
+     "raw": "1",
+     "value": 1
+    }
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "032ec6e2-6cc3-4a97-9cc7-3233f5e11904",
+  "scryfallId": "1918ea65-ab7f-4d40-97fd-a656c892a2a1",
+  "name": "Reclamation Sage",
+  "layout": "normal",
+  "manaValue": 3,
+  "colorIdentity": [
+   "G"
+  ],
+  "keywords": [],
+  "producedMana": [],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Reclamation Sage",
+    "manaCost": {
+     "raw": "{2}{G}",
+     "symbols": [
+      "2",
+      "G"
+     ],
+     "manaValue": 3
+    },
+    "colors": [
+     "G"
+    ],
+    "supertypes": [],
+    "types": [
+     "Creature"
+    ],
+    "subtypes": [
+     "Elf",
+     "Shaman"
+    ],
+    "oracleText": "When this creature enters, you may destroy target artifact or enchantment.",
+    "power": {
+     "raw": "2",
+     "value": 2
+    },
+    "toughness": {
+     "raw": "1",
+     "value": 1
+    }
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "7ffae8f8-3006-4969-a339-6d30678f87ea",
+  "scryfallId": "e8399c2e-ecc8-41c9-a690-a0eeafb27f77",
+  "name": "Night's Whisper",
+  "layout": "normal",
+  "manaValue": 2,
+  "colorIdentity": [
+   "B"
+  ],
+  "keywords": [],
+  "producedMana": [],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Night's Whisper",
+    "manaCost": {
+     "raw": "{1}{B}",
+     "symbols": [
+      "1",
+      "B"
+     ],
+     "manaValue": 2
+    },
+    "colors": [
+     "B"
+    ],
+    "supertypes": [],
+    "types": [
+     "Sorcery"
+    ],
+    "subtypes": [],
+    "oracleText": "You draw two cards and lose 2 life."
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "c6207f6a-a624-4754-88f5-dbe700c841ff",
+  "scryfallId": "b89d9372-8682-4a61-a003-8bccfbb6cbb4",
+  "name": "Sign in Blood",
+  "layout": "normal",
+  "manaValue": 2,
+  "colorIdentity": [
+   "B"
+  ],
+  "keywords": [],
+  "producedMana": [],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Sign in Blood",
+    "manaCost": {
+     "raw": "{B}{B}",
+     "symbols": [
+      "B",
+      "B"
+     ],
+     "manaValue": 2
+    },
+    "colors": [
+     "B"
+    ],
+    "supertypes": [],
+    "types": [
+     "Sorcery"
+    ],
+    "subtypes": [],
+    "oracleText": "Target player draws two cards and loses 2 life."
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "76b003e0-15af-4f22-bdf2-1ade5430964a",
+  "scryfallId": "c43609fb-3cee-44e0-98d0-3ecaba1d5767",
+  "name": "Zulaport Cutthroat",
+  "layout": "normal",
+  "manaValue": 2,
+  "colorIdentity": [
+   "B"
+  ],
+  "keywords": [],
+  "producedMana": [],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Zulaport Cutthroat",
+    "manaCost": {
+     "raw": "{1}{B}",
+     "symbols": [
+      "1",
+      "B"
+     ],
+     "manaValue": 2
+    },
+    "colors": [
+     "B"
+    ],
+    "supertypes": [],
+    "types": [
+     "Creature"
+    ],
+    "subtypes": [
+     "Human",
+     "Rogue",
+     "Ally"
+    ],
+    "oracleText": "Whenever this creature or another creature you control dies, each opponent loses 1 life and you gain 1 life.",
+    "power": {
+     "raw": "1",
+     "value": 1
+    },
+    "toughness": {
+     "raw": "1",
+     "value": 1
+    }
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "310f141c-7f37-4729-aed6-dd9c09db448d",
+  "scryfallId": "b5275d76-2947-4219-be21-614c7421614a",
+  "name": "Blood Artist",
+  "layout": "normal",
+  "manaValue": 2,
+  "colorIdentity": [
+   "B"
+  ],
+  "keywords": [],
+  "producedMana": [],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Blood Artist",
+    "manaCost": {
+     "raw": "{1}{B}",
+     "symbols": [
+      "1",
+      "B"
+     ],
+     "manaValue": 2
+    },
+    "colors": [
+     "B"
+    ],
+    "supertypes": [],
+    "types": [
+     "Creature"
+    ],
+    "subtypes": [
+     "Vampire"
+    ],
+    "oracleText": "Whenever this creature or another creature dies, target player loses 1 life and you gain 1 life.",
+    "power": {
+     "raw": "0",
+     "value": 0
+    },
+    "toughness": {
+     "raw": "1",
+     "value": 1
+    }
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "53236dd7-845a-444c-96d5-f41ed7325d8f",
+  "scryfallId": "9f37c5b6-a59c-45cd-9a99-e9357fe9ea1b",
+  "name": "Rhystic Study",
+  "layout": "normal",
+  "manaValue": 3,
+  "colorIdentity": [
+   "U"
+  ],
+  "keywords": [],
+  "producedMana": [],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Rhystic Study",
+    "manaCost": {
+     "raw": "{2}{U}",
+     "symbols": [
+      "2",
+      "U"
+     ],
+     "manaValue": 3
+    },
+    "colors": [
+     "U"
+    ],
+    "supertypes": [],
+    "types": [
+     "Enchantment"
+    ],
+    "subtypes": [],
+    "oracleText": "Whenever an opponent casts a spell, you may draw a card unless that player pays {1}."
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "c6bdaf76-6a03-4695-9c4b-f040e73435af",
+  "scryfallId": "f6bb1ffc-2251-4655-b8f9-4c8047dd5d5f",
+  "name": "Guttersnipe",
+  "layout": "normal",
+  "manaValue": 3,
+  "colorIdentity": [
+   "R"
+  ],
+  "keywords": [],
+  "producedMana": [],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Guttersnipe",
+    "manaCost": {
+     "raw": "{2}{R}",
+     "symbols": [
+      "2",
+      "R"
+     ],
+     "manaValue": 3
+    },
+    "colors": [
+     "R"
+    ],
+    "supertypes": [],
+    "types": [
+     "Creature"
+    ],
+    "subtypes": [
+     "Goblin",
+     "Shaman"
+    ],
+    "oracleText": "Whenever you cast an instant or sorcery spell, this creature deals 2 damage to each opponent.",
+    "power": {
+     "raw": "2",
+     "value": 2
+    },
+    "toughness": {
+     "raw": "2",
+     "value": 2
+    }
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "68954295-54e3-4303-a6bc-fc4547a4e3a3",
+  "scryfallId": "6a0b230b-d391-4998-a3f7-7b158a0ec2cd",
+  "name": "Llanowar Elves",
+  "layout": "normal",
+  "manaValue": 1,
+  "colorIdentity": [
+   "G"
+  ],
+  "keywords": [],
+  "producedMana": [
+   "G"
+  ],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Llanowar Elves",
+    "manaCost": {
+     "raw": "{G}",
+     "symbols": [
+      "G"
+     ],
+     "manaValue": 1
+    },
+    "colors": [
+     "G"
+    ],
+    "supertypes": [],
+    "types": [
+     "Creature"
+    ],
+    "subtypes": [
+     "Elf",
+     "Druid"
+    ],
+    "oracleText": "{T}: Add {G}.",
+    "power": {
+     "raw": "1",
+     "value": 1
+    },
+    "toughness": {
+     "raw": "1",
+     "value": 1
+    }
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "6e2c2423-d854-4478-99e6-64f29851f026",
+  "scryfallId": "006ff5a3-355b-4a7d-b402-bb3c8d32a585",
+  "name": "Elvish Archdruid",
+  "layout": "normal",
+  "manaValue": 3,
+  "colorIdentity": [
+   "G"
+  ],
+  "keywords": [],
+  "producedMana": [
+   "G"
+  ],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Elvish Archdruid",
+    "manaCost": {
+     "raw": "{1}{G}{G}",
+     "symbols": [
+      "1",
+      "G",
+      "G"
+     ],
+     "manaValue": 3
+    },
+    "colors": [
+     "G"
+    ],
+    "supertypes": [],
+    "types": [
+     "Creature"
+    ],
+    "subtypes": [
+     "Elf",
+     "Druid"
+    ],
+    "oracleText": "Other Elf creatures you control get +1/+1.\n{T}: Add {G} for each Elf you control.",
+    "power": {
+     "raw": "2",
+     "value": 2
+    },
+    "toughness": {
+     "raw": "2",
+     "value": 2
+    }
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "f82a4e85-526d-4456-b700-7760043a31be",
+  "scryfallId": "f511830b-1c1f-4d30-aa5d-4314726d142e",
+  "name": "Viscera Seer",
+  "layout": "normal",
+  "manaValue": 1,
+  "colorIdentity": [
+   "B"
+  ],
+  "keywords": [
+   "Scry"
+  ],
+  "producedMana": [],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Viscera Seer",
+    "manaCost": {
+     "raw": "{B}",
+     "symbols": [
+      "B"
+     ],
+     "manaValue": 1
+    },
+    "colors": [
+     "B"
+    ],
+    "supertypes": [],
+    "types": [
+     "Creature"
+    ],
+    "subtypes": [
+     "Vampire",
+     "Wizard"
+    ],
+    "oracleText": "Sacrifice a creature: Scry 1. (Look at the top card of your library. You may put that card on the bottom.)",
+    "power": {
+     "raw": "1",
+     "value": 1
+    },
+    "toughness": {
+     "raw": "1",
+     "value": 1
+    }
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "24882fa2-3fe9-4c1b-aa3d-0e6488b9db27",
+  "scryfallId": "e32c67d1-187f-40df-b3b3-6036f5c92834",
+  "name": "Heroic Intervention",
+  "layout": "normal",
+  "manaValue": 2,
+  "colorIdentity": [
+   "G"
+  ],
+  "keywords": [],
+  "producedMana": [],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Heroic Intervention",
+    "manaCost": {
+     "raw": "{1}{G}",
+     "symbols": [
+      "1",
+      "G"
+     ],
+     "manaValue": 2
+    },
+    "colors": [
+     "G"
+    ],
+    "supertypes": [],
+    "types": [
+     "Instant"
+    ],
+    "subtypes": [],
+    "oracleText": "Permanents you control gain hexproof and indestructible until end of turn."
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "d683d985-9888-4d21-8b5f-69e69ce4a03b",
+  "scryfallId": "22e08a78-55b7-46b0-bd1a-a51548fc1861",
+  "name": "Path to Exile",
+  "layout": "normal",
+  "manaValue": 1,
+  "colorIdentity": [
+   "W"
+  ],
+  "keywords": [],
+  "producedMana": [],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Path to Exile",
+    "manaCost": {
+     "raw": "{W}",
+     "symbols": [
+      "W"
+     ],
+     "manaValue": 1
+    },
+    "colors": [
+     "W"
+    ],
+    "supertypes": [],
+    "types": [
+     "Instant"
+    ],
+    "subtypes": [],
+    "oracleText": "Exile target creature. Its controller may search their library for a basic land card, put that card onto the battlefield tapped, then shuffle."
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "365548fb-5acc-4a8a-b20b-26d28b7d029f",
+  "scryfallId": "42ed35e9-51cd-468a-86a9-9412553cf50d",
+  "name": "Village Rites",
+  "layout": "normal",
+  "manaValue": 1,
+  "colorIdentity": [
+   "B"
+  ],
+  "keywords": [],
+  "producedMana": [],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Village Rites",
+    "manaCost": {
+     "raw": "{B}",
+     "symbols": [
+      "B"
+     ],
+     "manaValue": 1
+    },
+    "colors": [
+     "B"
+    ],
+    "supertypes": [],
+    "types": [
+     "Instant"
+    ],
+    "subtypes": [],
+    "oracleText": "As an additional cost to cast this spell, sacrifice a creature.\nDraw two cards."
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "4457ed35-7c10-48c8-9776-456485fdf070",
+  "scryfallId": "7673784e-db4b-43a1-8d55-1bb9fc1e284f",
+  "name": "Lightning Bolt",
+  "layout": "normal",
+  "manaValue": 1,
+  "colorIdentity": [
+   "R"
+  ],
+  "keywords": [],
+  "producedMana": [],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Lightning Bolt",
+    "manaCost": {
+     "raw": "{R}",
+     "symbols": [
+      "R"
+     ],
+     "manaValue": 1
+    },
+    "colors": [
+     "R"
+    ],
+    "supertypes": [],
+    "types": [
+     "Instant"
+    ],
+    "subtypes": [],
+    "oracleText": "Lightning Bolt deals 3 damage to any target."
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "3407fe41-fdd3-4119-8f70-4bc4590a379f",
+  "scryfallId": "52d58fe4-6070-4022-9cd7-c35a11b44525",
+  "name": "Negate",
+  "layout": "normal",
+  "manaValue": 2,
+  "colorIdentity": [
+   "U"
+  ],
+  "keywords": [],
+  "producedMana": [],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Negate",
+    "manaCost": {
+     "raw": "{1}{U}",
+     "symbols": [
+      "1",
+      "U"
+     ],
+     "manaValue": 2
+    },
+    "colors": [
+     "U"
+    ],
+    "supertypes": [],
+    "types": [
+     "Instant"
+    ],
+    "subtypes": [],
+    "oracleText": "Counter target noncreature spell."
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "00c0543c-2a1f-4425-8283-4062d74a1637",
+  "scryfallId": "daafd816-f7c1-4630-9e5c-a1e5db570a35",
+  "name": "Solemn Simulacrum",
+  "layout": "normal",
+  "manaValue": 4,
+  "colorIdentity": [],
+  "keywords": [],
+  "producedMana": [],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Solemn Simulacrum",
+    "manaCost": {
+     "raw": "{4}",
+     "symbols": [
+      "4"
+     ],
+     "manaValue": 4
+    },
+    "colors": [],
+    "supertypes": [],
+    "types": [
+     "Artifact",
+     "Creature"
+    ],
+    "subtypes": [
+     "Golem"
+    ],
+    "oracleText": "When this creature enters, you may search your library for a basic land card, put that card onto the battlefield tapped, then shuffle.\nWhen this creature dies, you may draw a card.",
+    "power": {
+     "raw": "2",
+     "value": 2
+    },
+    "toughness": {
+     "raw": "2",
+     "value": 2
+    }
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "9242cd3e-1a71-4700-8182-9c1005616033",
+  "scryfallId": "d0b7cecf-b51b-4d30-b7e9-cd7976271e07",
+  "name": "Impact Tremors",
+  "layout": "normal",
+  "manaValue": 2,
+  "colorIdentity": [
+   "R"
+  ],
+  "keywords": [],
+  "producedMana": [],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Impact Tremors",
+    "manaCost": {
+     "raw": "{1}{R}",
+     "symbols": [
+      "1",
+      "R"
+     ],
+     "manaValue": 2
+    },
+    "colors": [
+     "R"
+    ],
+    "supertypes": [],
+    "types": [
+     "Enchantment"
+    ],
+    "subtypes": [],
+    "oracleText": "Whenever a creature you control enters, this enchantment deals 1 damage to each opponent."
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "3567c3c8-b3c7-45b7-935b-b1fdbc973720",
+  "scryfallId": "71067239-d46f-4201-a91c-6aa4c41fa8b1",
+  "name": "Vandalblast",
+  "layout": "normal",
+  "manaValue": 1,
+  "colorIdentity": [
+   "R"
+  ],
+  "keywords": [
+   "Overload"
+  ],
+  "producedMana": [],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Vandalblast",
+    "manaCost": {
+     "raw": "{R}",
+     "symbols": [
+      "R"
+     ],
+     "manaValue": 1
+    },
+    "colors": [
+     "R"
+    ],
+    "supertypes": [],
+    "types": [
+     "Sorcery"
+    ],
+    "subtypes": [],
+    "oracleText": "Destroy target artifact you don't control.\nOverload {4}{R} (You may cast this spell for its overload cost. If you do, change \"target\" in its text to \"each.\")"
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "8c52bd39-0586-48ca-b263-17210cf9feb6",
+  "scryfallId": "276f5cee-a501-4658-bd4d-7a044bf1ccbc",
+  "name": "Craterhoof Behemoth",
+  "layout": "normal",
+  "manaValue": 8,
+  "colorIdentity": [
+   "G"
+  ],
+  "keywords": [
+   "Haste"
+  ],
+  "producedMana": [],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Craterhoof Behemoth",
+    "manaCost": {
+     "raw": "{5}{G}{G}{G}",
+     "symbols": [
+      "5",
+      "G",
+      "G",
+      "G"
+     ],
+     "manaValue": 8
+    },
+    "colors": [
+     "G"
+    ],
+    "supertypes": [],
+    "types": [
+     "Creature"
+    ],
+    "subtypes": [
+     "Beast"
+    ],
+    "oracleText": "Haste\nWhen this creature enters, creatures you control gain trample and get +X/+X until end of turn, where X is the number of creatures you control.",
+    "power": {
+     "raw": "5",
+     "value": 5
+    },
+    "toughness": {
+     "raw": "5",
+     "value": 5
+    }
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "d1d171de-1c6d-4fb9-817a-9c689c709f3d",
+  "scryfallId": "b3784eff-ab7b-4fd4-9a07-fbc852d116bf",
+  "name": "Shamanic Revelation",
+  "layout": "normal",
+  "manaValue": 5,
+  "colorIdentity": [
+   "G"
+  ],
+  "keywords": [
+   "Ferocious"
+  ],
+  "producedMana": [],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Shamanic Revelation",
+    "manaCost": {
+     "raw": "{3}{G}{G}",
+     "symbols": [
+      "3",
+      "G",
+      "G"
+     ],
+     "manaValue": 5
+    },
+    "colors": [
+     "G"
+    ],
+    "supertypes": [],
+    "types": [
+     "Sorcery"
+    ],
+    "subtypes": [],
+    "oracleText": "Draw a card for each creature you control.\nFerocious — You gain 4 life for each creature you control with power 4 or greater."
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "4d18bcba-a346-445e-a182-6cc30b7e066d",
+  "scryfallId": "3c0f7157-a375-499c-92c7-d47d2e95dbad",
+  "name": "Ashnod's Altar",
+  "layout": "normal",
+  "manaValue": 3,
+  "colorIdentity": [],
+  "keywords": [],
+  "producedMana": [
+   "C"
+  ],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Ashnod's Altar",
+    "manaCost": {
+     "raw": "{3}",
+     "symbols": [
+      "3"
+     ],
+     "manaValue": 3
+    },
+    "colors": [],
+    "supertypes": [],
+    "types": [
+     "Artifact"
+    ],
+    "subtypes": [],
+    "oracleText": "Sacrifice a creature: Add {C}{C}."
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "ee579a32-a048-4335-b966-231ba731cdea",
+  "scryfallId": "0784b6f0-9ebf-43d2-ba0f-a6bc93ba0c48",
+  "name": "Phyrexian Arena",
+  "layout": "normal",
+  "manaValue": 3,
+  "colorIdentity": [
+   "B"
+  ],
+  "keywords": [],
+  "producedMana": [],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Phyrexian Arena",
+    "manaCost": {
+     "raw": "{1}{B}{B}",
+     "symbols": [
+      "1",
+      "B",
+      "B"
+     ],
+     "manaValue": 3
+    },
+    "colors": [
+     "B"
+    ],
+    "supertypes": [],
+    "types": [
+     "Enchantment"
+    ],
+    "subtypes": [],
+    "oracleText": "At the beginning of your upkeep, you draw a card and lose 1 life."
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "f29dc596-2121-4421-8463-15f6c2e8b9b3",
+  "scryfallId": "4493b62b-f354-47ff-9dcf-cc6e29de77c6",
+  "name": "Rogue's Passage",
+  "layout": "normal",
+  "manaValue": 0,
+  "colorIdentity": [],
+  "keywords": [],
+  "producedMana": [
+   "C"
+  ],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Rogue's Passage",
+    "manaCost": null,
+    "colors": [],
+    "supertypes": [],
+    "types": [
+     "Land"
+    ],
+    "subtypes": [],
+    "oracleText": "{T}: Add {C}.\n{4}, {T}: Target creature can't be blocked this turn."
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "2679d0dd-ba30-4a1c-b6a0-b3ac6c790496",
+  "scryfallId": "e0d8c9f6-cbbd-4694-b100-01cfb81036cc",
+  "name": "Boros Charm",
+  "layout": "normal",
+  "manaValue": 2,
+  "colorIdentity": [
+   "R",
+   "W"
+  ],
+  "keywords": [],
+  "producedMana": [],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Boros Charm",
+    "manaCost": {
+     "raw": "{R}{W}",
+     "symbols": [
+      "R",
+      "W"
+     ],
+     "manaValue": 2
+    },
+    "colors": [
+     "R",
+     "W"
+    ],
+    "supertypes": [],
+    "types": [
+     "Instant"
+    ],
+    "subtypes": [],
+    "oracleText": "Choose one —\n• Boros Charm deals 4 damage to target player or planeswalker.\n• Permanents you control gain indestructible until end of turn.\n• Target creature gains double strike until end of turn."
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "a784481f-eccb-4112-bb38-04a659319660",
+  "scryfallId": "1ac61e84-94d6-4ff7-a00f-29de93f09a38",
+  "name": "Pitiless Plunderer",
+  "layout": "normal",
+  "manaValue": 4,
+  "colorIdentity": [
+   "B"
+  ],
+  "keywords": [
+   "Treasure"
+  ],
+  "producedMana": [
+   "B",
+   "G",
+   "R",
+   "U",
+   "W"
+  ],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Pitiless Plunderer",
+    "manaCost": {
+     "raw": "{3}{B}",
+     "symbols": [
+      "3",
+      "B"
+     ],
+     "manaValue": 4
+    },
+    "colors": [
+     "B"
+    ],
+    "supertypes": [],
+    "types": [
+     "Creature"
+    ],
+    "subtypes": [
+     "Human",
+     "Pirate"
+    ],
+    "oracleText": "Whenever another creature you control dies, create a Treasure token. (It's an artifact with \"{T}, Sacrifice this token: Add one mana of any color.\")",
+    "power": {
+     "raw": "1",
+     "value": 1
+    },
+    "toughness": {
+     "raw": "4",
+     "value": 4
+    }
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "16e015b2-f8a3-4b1a-80be-58a8f5fb5e8c",
+  "scryfallId": "d8c5e52d-57ae-464b-8860-7dd39ebfef64",
+  "name": "Frantic Search",
+  "layout": "normal",
+  "manaValue": 3,
+  "colorIdentity": [
+   "U"
+  ],
+  "keywords": [],
+  "producedMana": [],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Frantic Search",
+    "manaCost": {
+     "raw": "{2}{U}",
+     "symbols": [
+      "2",
+      "U"
+     ],
+     "manaValue": 3
+    },
+    "colors": [
+     "U"
+    ],
+    "supertypes": [],
+    "types": [
+     "Instant"
+    ],
+    "subtypes": [],
+    "oracleText": "Draw two cards, then discard two cards. Untap up to three lands."
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "65986c1b-8e51-4604-b685-d82fa7d1263a",
+  "scryfallId": "1d8b007b-3169-4ee3-80c7-781fc096fc7a",
+  "name": "Skullclamp",
+  "layout": "normal",
+  "manaValue": 1,
+  "colorIdentity": [],
+  "keywords": [
+   "Equip"
+  ],
+  "producedMana": [],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Skullclamp",
+    "manaCost": {
+     "raw": "{1}",
+     "symbols": [
+      "1"
+     ],
+     "manaValue": 1
+    },
+    "colors": [],
+    "supertypes": [],
+    "types": [
+     "Artifact"
+    ],
+    "subtypes": [
+     "Equipment"
+    ],
+    "oracleText": "Equipped creature gets +1/-1.\nWhenever equipped creature dies, draw two cards.\nEquip {1}"
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "b9f4f96b-6e54-4fe6-8df7-623e0fc72409",
+  "scryfallId": "05b6a101-4d12-4f50-8f02-5c778e08b149",
+  "name": "Mentor of the Meek",
+  "layout": "normal",
+  "manaValue": 3,
+  "colorIdentity": [
+   "W"
+  ],
+  "keywords": [],
+  "producedMana": [],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Mentor of the Meek",
+    "manaCost": {
+     "raw": "{2}{W}",
+     "symbols": [
+      "2",
+      "W"
+     ],
+     "manaValue": 3
+    },
+    "colors": [
+     "W"
+    ],
+    "supertypes": [],
+    "types": [
+     "Creature"
+    ],
+    "subtypes": [
+     "Human",
+     "Soldier"
+    ],
+    "oracleText": "Whenever another creature you control with power 2 or less enters, you may pay {1}. If you do, draw a card.",
+    "power": {
+     "raw": "2",
+     "value": 2
+    },
+    "toughness": {
+     "raw": "2",
+     "value": 2
+    }
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "4b1bf05e-753e-4350-a913-894cf3cecc0c",
+  "scryfallId": "fce2baa4-2976-4bbd-b6c5-a5a3c6a901be",
+  "name": "Fleshbag Marauder",
+  "layout": "normal",
+  "manaValue": 3,
+  "colorIdentity": [
+   "B"
+  ],
+  "keywords": [],
+  "producedMana": [],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Fleshbag Marauder",
+    "manaCost": {
+     "raw": "{2}{B}",
+     "symbols": [
+      "2",
+      "B"
+     ],
+     "manaValue": 3
+    },
+    "colors": [
+     "B"
+    ],
+    "supertypes": [],
+    "types": [
+     "Creature"
+    ],
+    "subtypes": [
+     "Zombie",
+     "Warrior"
+    ],
+    "oracleText": "When this creature enters, each player sacrifices a creature of their choice.",
+    "power": {
+     "raw": "3",
+     "value": 3
+    },
+    "toughness": {
+     "raw": "1",
+     "value": 1
+    }
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "958d71ff-c9f7-46f0-96ca-79e7f4d65a16",
+  "scryfallId": "78c2bfef-06a5-4c7f-8283-ea3fb673b7a1",
+  "name": "Elesh Norn, Grand Cenobite",
+  "layout": "normal",
+  "manaValue": 7,
+  "colorIdentity": [
+   "W"
+  ],
+  "keywords": [
+   "Vigilance"
+  ],
+  "producedMana": [],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Elesh Norn, Grand Cenobite",
+    "manaCost": {
+     "raw": "{5}{W}{W}",
+     "symbols": [
+      "5",
+      "W",
+      "W"
+     ],
+     "manaValue": 7
+    },
+    "colors": [
+     "W"
+    ],
+    "supertypes": [
+     "Legendary"
+    ],
+    "types": [
+     "Creature"
+    ],
+    "subtypes": [
+     "Phyrexian",
+     "Praetor"
+    ],
+    "oracleText": "Vigilance\nOther creatures you control get +2/+2.\nCreatures your opponents control get -2/-2.",
+    "power": {
+     "raw": "4",
+     "value": 4
+    },
+    "toughness": {
+     "raw": "7",
+     "value": 7
+    }
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "11b5308d-5bc0-4782-875f-a28be36e665d",
+  "scryfallId": "f404d133-fc1a-4751-ac72-554e6553e486",
+  "name": "Beastmaster Ascension",
+  "layout": "normal",
+  "manaValue": 3,
+  "colorIdentity": [
+   "G"
+  ],
+  "keywords": [],
+  "producedMana": [],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Beastmaster Ascension",
+    "manaCost": {
+     "raw": "{2}{G}",
+     "symbols": [
+      "2",
+      "G"
+     ],
+     "manaValue": 3
+    },
+    "colors": [
+     "G"
+    ],
+    "supertypes": [],
+    "types": [
+     "Enchantment"
+    ],
+    "subtypes": [],
+    "oracleText": "Whenever a creature you control attacks, you may put a quest counter on this enchantment.\nAs long as this enchantment has seven or more quest counters on it, creatures you control get +5/+5."
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "605c1ee0-5e8a-4e0a-a99b-42a38873f822",
+  "scryfallId": "35a69bb5-b8e6-4558-9563-10c7a3662f93",
+  "name": "Welcoming Vampire",
+  "layout": "normal",
+  "manaValue": 3,
+  "colorIdentity": [
+   "W"
+  ],
+  "keywords": [
+   "Flying"
+  ],
+  "producedMana": [],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Welcoming Vampire",
+    "manaCost": {
+     "raw": "{2}{W}",
+     "symbols": [
+      "2",
+      "W"
+     ],
+     "manaValue": 3
+    },
+    "colors": [
+     "W"
+    ],
+    "supertypes": [],
+    "types": [
+     "Creature"
+    ],
+    "subtypes": [
+     "Vampire"
+    ],
+    "oracleText": "Flying\nWhenever one or more other creatures you control with power 2 or less enter, draw a card. This ability triggers only once each turn.",
+    "power": {
+     "raw": "2",
+     "value": 2
+    },
+    "toughness": {
+     "raw": "3",
+     "value": 3
+    }
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "7336a541-3ae9-4ab2-acb8-f574c0a5b3a9",
+  "scryfallId": "5deb74ff-15df-4894-b074-9a98731bd2c0",
+  "name": "Vito, Thorn of the Dusk Rose",
+  "layout": "normal",
+  "manaValue": 3,
+  "colorIdentity": [
+   "B"
+  ],
+  "keywords": [],
+  "producedMana": [],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Vito, Thorn of the Dusk Rose",
+    "manaCost": {
+     "raw": "{2}{B}",
+     "symbols": [
+      "2",
+      "B"
+     ],
+     "manaValue": 3
+    },
+    "colors": [
+     "B"
+    ],
+    "supertypes": [
+     "Legendary"
+    ],
+    "types": [
+     "Creature"
+    ],
+    "subtypes": [
+     "Vampire",
+     "Cleric"
+    ],
+    "oracleText": "Whenever you gain life, target opponent loses that much life.\n{3}{B}{B}: Creatures you control gain lifelink until end of turn.",
+    "power": {
+     "raw": "1",
+     "value": 1
+    },
+    "toughness": {
+     "raw": "3",
+     "value": 3
+    }
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "4ba5b3f6-503b-43e6-b66e-4f8c55cffed7",
+  "scryfallId": "c6f1e60f-a195-4590-80b0-86767de6c423",
+  "name": "Avenger of Zendikar",
+  "layout": "normal",
+  "manaValue": 7,
+  "colorIdentity": [
+   "G"
+  ],
+  "keywords": [
+   "Landfall"
+  ],
+  "producedMana": [],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Avenger of Zendikar",
+    "manaCost": {
+     "raw": "{5}{G}{G}",
+     "symbols": [
+      "5",
+      "G",
+      "G"
+     ],
+     "manaValue": 7
+    },
+    "colors": [
+     "G"
+    ],
+    "supertypes": [],
+    "types": [
+     "Creature"
+    ],
+    "subtypes": [
+     "Elemental"
+    ],
+    "oracleText": "When this creature enters, create a 0/1 green Plant creature token for each land you control.\nLandfall — Whenever a land you control enters, you may put a +1/+1 counter on each Plant creature you control.",
+    "power": {
+     "raw": "5",
+     "value": 5
+    },
+    "toughness": {
+     "raw": "5",
+     "value": 5
+    }
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "3127ae9b-a7a7-43ec-89d7-688f8445b33d",
+  "scryfallId": "b58c4033-f764-42f6-966f-b7202a2babbf",
+  "name": "Garruk's Uprising",
+  "layout": "normal",
+  "manaValue": 3,
+  "colorIdentity": [
+   "G"
+  ],
+  "keywords": [],
+  "producedMana": [],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Garruk's Uprising",
+    "manaCost": {
+     "raw": "{2}{G}",
+     "symbols": [
+      "2",
+      "G"
+     ],
+     "manaValue": 3
+    },
+    "colors": [
+     "G"
+    ],
+    "supertypes": [],
+    "types": [
+     "Enchantment"
+    ],
+    "subtypes": [],
+    "oracleText": "When this enchantment enters, if you control a creature with power 4 or greater, draw a card.\nCreatures you control have trample. (Each of those creatures can deal excess combat damage to the player or planeswalker it's attacking.)\nWhenever a creature you control with power 4 or greater enters, draw a card."
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "d57a8f0b-7989-4db5-8756-6f2690097252",
+  "scryfallId": "d3c0aac5-b9f1-4446-bfea-3e1dd1cf1f2f",
+  "name": "Damnation",
+  "layout": "normal",
+  "manaValue": 4,
+  "colorIdentity": [
+   "B"
+  ],
+  "keywords": [],
+  "producedMana": [],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Damnation",
+    "manaCost": {
+     "raw": "{2}{B}{B}",
+     "symbols": [
+      "2",
+      "B",
+      "B"
+     ],
+     "manaValue": 4
+    },
+    "colors": [
+     "B"
+    ],
+    "supertypes": [],
+    "types": [
+     "Sorcery"
+    ],
+    "subtypes": [],
+    "oracleText": "Destroy all creatures. They can't be regenerated."
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "b99ada26-9a61-4175-9fb8-15a106960220",
+  "scryfallId": "55fb93e6-d057-4b70-ad12-e98291fd4a2c",
+  "name": "Ohran Frostfang",
+  "layout": "normal",
+  "manaValue": 5,
+  "colorIdentity": [
+   "G"
+  ],
+  "keywords": [],
+  "producedMana": [],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Ohran Frostfang",
+    "manaCost": {
+     "raw": "{3}{G}{G}",
+     "symbols": [
+      "3",
+      "G",
+      "G"
+     ],
+     "manaValue": 5
+    },
+    "colors": [
+     "G"
+    ],
+    "supertypes": [
+     "Snow"
+    ],
+    "types": [
+     "Creature"
+    ],
+    "subtypes": [
+     "Snake"
+    ],
+    "oracleText": "Attacking creatures you control have deathtouch.\nWhenever a creature you control deals combat damage to a player, draw a card.",
+    "power": {
+     "raw": "2",
+     "value": 2
+    },
+    "toughness": {
+     "raw": "6",
+     "value": 6
+    }
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "a8e707ec-ce77-4bc5-8c76-5ea3e81e8c7f",
+  "scryfallId": "e82e61d1-488d-4627-a54c-d8496a967814",
+  "name": "Toski, Bearer of Secrets",
+  "layout": "normal",
+  "manaValue": 4,
+  "colorIdentity": [
+   "G"
+  ],
+  "keywords": [
+   "Indestructible"
+  ],
+  "producedMana": [],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Toski, Bearer of Secrets",
+    "manaCost": {
+     "raw": "{3}{G}",
+     "symbols": [
+      "3",
+      "G"
+     ],
+     "manaValue": 4
+    },
+    "colors": [
+     "G"
+    ],
+    "supertypes": [
+     "Legendary"
+    ],
+    "types": [
+     "Creature"
+    ],
+    "subtypes": [
+     "Squirrel"
+    ],
+    "oracleText": "This spell can't be countered.\nIndestructible\nToski attacks each combat if able.\nWhenever a creature you control deals combat damage to a player, draw a card.",
+    "power": {
+     "raw": "1",
+     "value": 1
+    },
+    "toughness": {
+     "raw": "1",
+     "value": 1
+    }
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "cfdd5dc6-593e-495a-8cfe-3a56b3c4c7df",
+  "scryfallId": "1024f555-e0d7-48ac-b86e-c87290eac832",
+  "name": "Temple of the False God",
+  "layout": "normal",
+  "manaValue": 0,
+  "colorIdentity": [],
+  "keywords": [],
+  "producedMana": [
+   "C"
+  ],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Temple of the False God",
+    "manaCost": null,
+    "colors": [],
+    "supertypes": [],
+    "types": [
+     "Land"
+    ],
+    "subtypes": [],
+    "oracleText": "{T}: Add {C}{C}. Activate only if you control five or more lands."
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "5f7f133e-58ea-41ab-b1be-be4b400fac4c",
+  "scryfallId": "513d4c36-6ad4-4ee9-b161-3136eb59504f",
+  "name": "Coat of Arms",
+  "layout": "normal",
+  "manaValue": 5,
+  "colorIdentity": [],
+  "keywords": [],
+  "producedMana": [],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Coat of Arms",
+    "manaCost": {
+     "raw": "{5}",
+     "symbols": [
+      "5"
+     ],
+     "manaValue": 5
+    },
+    "colors": [],
+    "supertypes": [],
+    "types": [
+     "Artifact"
+    ],
+    "subtypes": [],
+    "oracleText": "Each creature gets +1/+1 for each other creature on the battlefield that shares at least one creature type with it. (For example, if two Goblin Warriors and a Goblin Shaman are on the battlefield, each gets +2/+2.)"
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "aa854d50-444c-49d9-bfb1-5476b33c1c0b",
+  "scryfallId": "ea630ba1-22f9-4a10-bdc6-0d03128214f4",
+  "name": "Scute Swarm",
+  "layout": "normal",
+  "manaValue": 3,
+  "colorIdentity": [
+   "G"
+  ],
+  "keywords": [
+   "Landfall"
+  ],
+  "producedMana": [],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Scute Swarm",
+    "manaCost": {
+     "raw": "{2}{G}",
+     "symbols": [
+      "2",
+      "G"
+     ],
+     "manaValue": 3
+    },
+    "colors": [
+     "G"
+    ],
+    "supertypes": [],
+    "types": [
+     "Creature"
+    ],
+    "subtypes": [
+     "Insect"
+    ],
+    "oracleText": "Landfall — Whenever a land you control enters, create a 1/1 green Insect creature token. If you control six or more lands, create a token that's a copy of this creature instead.",
+    "power": {
+     "raw": "1",
+     "value": 1
+    },
+    "toughness": {
+     "raw": "1",
+     "value": 1
+    }
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "ad0070db-6454-41cb-861f-8f5b8fc2a3b8",
+  "scryfallId": "dc143ba3-2a58-4980-9fa0-a05a9e9ed082",
+  "name": "Ghostly Flicker",
+  "layout": "normal",
+  "manaValue": 3,
+  "colorIdentity": [
+   "U"
+  ],
+  "keywords": [],
+  "producedMana": [],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Ghostly Flicker",
+    "manaCost": {
+     "raw": "{2}{U}",
+     "symbols": [
+      "2",
+      "U"
+     ],
+     "manaValue": 3
+    },
+    "colors": [
+     "U"
+    ],
+    "supertypes": [],
+    "types": [
+     "Instant"
+    ],
+    "subtypes": [],
+    "oracleText": "Exile two target artifacts, creatures, and/or lands you control, then return those cards to the battlefield under your control."
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "e6555cca-e608-4c87-b835-9cd47fd1f543",
+  "scryfallId": "66444549-ad9b-49c6-a7c6-34e977c1085d",
+  "name": "Tireless Tracker",
+  "layout": "normal",
+  "manaValue": 3,
+  "colorIdentity": [
+   "G"
+  ],
+  "keywords": [
+   "Investigate",
+   "Landfall"
+  ],
+  "producedMana": [],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Tireless Tracker",
+    "manaCost": {
+     "raw": "{2}{G}",
+     "symbols": [
+      "2",
+      "G"
+     ],
+     "manaValue": 3
+    },
+    "colors": [
+     "G"
+    ],
+    "supertypes": [],
+    "types": [
+     "Creature"
+    ],
+    "subtypes": [
+     "Human",
+     "Scout"
+    ],
+    "oracleText": "Landfall — Whenever a land you control enters, investigate. (Create a Clue token. It's an artifact with \"{2}, Sacrifice this token: Draw a card.\")\nWhenever you sacrifice a Clue, put a +1/+1 counter on this creature.",
+    "power": {
+     "raw": "3",
+     "value": 3
+    },
+    "toughness": {
+     "raw": "2",
+     "value": 2
+    }
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "3d6fa57a-aa53-4b5c-b8af-a7612c823117",
+  "scryfallId": "fc019ffa-4461-4f3d-ab8d-e4d20e77ca0c",
+  "name": "Faithless Looting",
+  "layout": "normal",
+  "manaValue": 1,
+  "colorIdentity": [
+   "R"
+  ],
+  "keywords": [
+   "Flashback"
+  ],
+  "producedMana": [],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Faithless Looting",
+    "manaCost": {
+     "raw": "{R}",
+     "symbols": [
+      "R"
+     ],
+     "manaValue": 1
+    },
+    "colors": [
+     "R"
+    ],
+    "supertypes": [],
+    "types": [
+     "Sorcery"
+    ],
+    "subtypes": [],
+    "oracleText": "Draw two cards, then discard two cards.\nFlashback {2}{R} (You may cast this card from your graveyard for its flashback cost. Then exile it.)"
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "82004860-e589-4e38-8d61-8c0210e4ea39",
+  "scryfallId": "a24b4cb6-cebb-428b-8654-74347a6a8d63",
+  "name": "Demonic Tutor",
+  "layout": "normal",
+  "manaValue": 2,
+  "colorIdentity": [
+   "B"
+  ],
+  "keywords": [],
+  "producedMana": [],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Demonic Tutor",
+    "manaCost": {
+     "raw": "{1}{B}",
+     "symbols": [
+      "1",
+      "B"
+     ],
+     "manaValue": 2
+    },
+    "colors": [
+     "B"
+    ],
+    "supertypes": [],
+    "types": [
+     "Sorcery"
+    ],
+    "subtypes": [],
+    "oracleText": "Search your library for a card, put that card into your hand, then shuffle."
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "ededbdae-d9dc-4206-9335-d7158f2d7700",
+  "scryfallId": "34a0203f-9cce-43a4-9cb7-8ce6647895cd",
+  "name": "Vampiric Tutor",
+  "layout": "normal",
+  "manaValue": 1,
+  "colorIdentity": [
+   "B"
+  ],
+  "keywords": [],
+  "producedMana": [],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Vampiric Tutor",
+    "manaCost": {
+     "raw": "{B}",
+     "symbols": [
+      "B"
+     ],
+     "manaValue": 1
+    },
+    "colors": [
+     "B"
+    ],
+    "supertypes": [],
+    "types": [
+     "Instant"
+    ],
+    "subtypes": [],
+    "oracleText": "Search your library for a card, then shuffle and put that card on top. You lose 2 life."
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "5825997b-10d7-4a36-972c-a80ddd90b8ed",
+  "scryfallId": "2246c098-1071-4cc3-a60a-802406e2827b",
+  "name": "Feed the Swarm",
+  "layout": "normal",
+  "manaValue": 2,
+  "colorIdentity": [
+   "B"
+  ],
+  "keywords": [],
+  "producedMana": [],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Feed the Swarm",
+    "manaCost": {
+     "raw": "{1}{B}",
+     "symbols": [
+      "1",
+      "B"
+     ],
+     "manaValue": 2
+    },
+    "colors": [
+     "B"
+    ],
+    "supertypes": [],
+    "types": [
+     "Sorcery"
+    ],
+    "subtypes": [],
+    "oracleText": "Destroy target creature or enchantment an opponent controls. You lose life equal to that permanent's mana value."
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "23467047-6dba-4498-b783-1ebc4f74b8c2",
+  "scryfallId": "bd3d4b4b-cf31-4f89-8140-9650edb03c7b",
+  "name": "Ancient Tomb",
+  "layout": "normal",
+  "manaValue": 0,
+  "colorIdentity": [],
+  "keywords": [],
+  "producedMana": [
+   "C"
+  ],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Ancient Tomb",
+    "manaCost": null,
+    "colors": [],
+    "supertypes": [],
+    "types": [
+     "Land"
+    ],
+    "subtypes": [],
+    "oracleText": "{T}: Add {C}{C}. This land deals 2 damage to you."
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "153376c9-dffd-458c-8ce3-a4c8269bc4e9",
+  "scryfallId": "861b5889-0183-4bee-afeb-a4b2aa700a8e",
+  "name": "Smothering Tithe",
+  "layout": "normal",
+  "manaValue": 4,
+  "colorIdentity": [
+   "W"
+  ],
+  "keywords": [
+   "Treasure"
+  ],
+  "producedMana": [
+   "B",
+   "G",
+   "R",
+   "U",
+   "W"
+  ],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Smothering Tithe",
+    "manaCost": {
+     "raw": "{3}{W}",
+     "symbols": [
+      "3",
+      "W"
+     ],
+     "manaValue": 4
+    },
+    "colors": [
+     "W"
+    ],
+    "supertypes": [],
+    "types": [
+     "Enchantment"
+    ],
+    "subtypes": [],
+    "oracleText": "Whenever an opponent draws a card, that player may pay {2}. If the player doesn't, you create a Treasure token. (It's an artifact with \"{T}, Sacrifice this token: Add one mana of any color.\")"
+   }
+  ],
+  "extra": {}
+ },
+ {
+  "oracleId": "b8f566ea-8283-4afa-9ac8-737e26419283",
+  "scryfallId": "ab9dbf0b-2c1d-463c-b675-ff711c282e56",
+  "name": "Explore",
+  "layout": "normal",
+  "manaValue": 2,
+  "colorIdentity": [
+   "G"
+  ],
+  "keywords": [],
+  "producedMana": [],
+  "commanderLegality": "legal",
+  "faces": [
+   {
+    "name": "Explore",
+    "manaCost": {
+     "raw": "{1}{G}",
+     "symbols": [
+      "1",
+      "G"
+     ],
+     "manaValue": 2
+    },
+    "colors": [
+     "G"
+    ],
+    "supertypes": [],
+    "types": [
+     "Sorcery"
+    ],
+    "subtypes": [],
+    "oracleText": "You may play an additional land this turn.\nDraw a card."
+   }
+  ],
+  "extra": {}
+ }
+]

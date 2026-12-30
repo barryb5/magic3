@@ -23,6 +23,26 @@
       (bind ?total (+ ?total (nth$ (* 2 ?i) ?counters))))
    ?total)
 
+; The highest number in this slot of these facts, or 0
+(deffunction greatest-of (?facts ?slot)
+   (bind ?most 0)
+   (progn$ (?fact ?facts) (bind ?most (max ?most (fact-slot-value ?fact ?slot))))
+   ?most)
+
+; The sum of a slot of these facts
+(deffunction total-of (?facts ?slot)
+   (bind ?total 0)
+   (progn$ (?fact ?facts) (bind ?total (+ ?total (fact-slot-value ?fact ?slot))))
+   ?total)
+
+; Every colour among permanents this player controls
+(deffunction colors-of (?player)
+   (bind ?found (create$))
+   (progn$ (?color (create$ W U B R G))
+      (if (any-factp ((?f permanent)) (and (eq ?f:controller ?player) (eq ?f:left FALSE) (member$ ?color ?f:colors)))
+         then (bind ?found (create$ ?found ?color))))
+   ?found)
+
 (deffunction creatures-of (?player)
    (length$ (find-all-facts ((?f permanent))
       (and (eq ?f:controller ?player) (eq ?f:left FALSE) (member$ Creature ?f:types)))))
@@ -79,6 +99,17 @@
    =>
    (assert (todo (action damage) (source ?p) (player ?c) (amount 1))))
 
+(defrule pain-2
+   (resolving (ability pain-2) (source ?p) (controller ?c))
+   =>
+   (assert (todo (action damage) (source ?p) (player ?c) (amount 2))))
+
+; "Pay 1 life", as part of a mana ability
+(defrule pays-1-life
+   (resolving (ability pays-1-life) (controller ?c))
+   =>
+   (assert (todo (action lose-life) (player ?c) (amount 1))))
+
 ; This land enters tapped.
 (defrule always-enters-tapped
    (entering (line ?line) (card ?card))
@@ -101,6 +132,13 @@
    (grants (card ?card) (what ?what) (amount ?n))
    =>
    (assert (allowance (player ?c) (what ?what) (amount ?n) (source ?p))))
+
+; "You may play an additional land this turn"
+(defrule extra-land-this-turn
+   (choosing (player ?c))
+   (note (name extra-land) (source ?spell) (player ?c))
+   =>
+   (assert (allowance (player ?c) (what lands) (amount 1) (source ?spell))))
 
 ; --- Mana that other lands could produce ---
 
@@ -147,6 +185,23 @@
    =>
    (offer-copied ?p ?card ?c ?colorless ?mana (copied-amount ?card ?counters)))
 
+(defrule copy-other-mana
+   (copies-land (copier ?p) (land ?land))
+   (permanent (id ?p) (card ?card) (controller ?c) (counters $?counters))
+   (copies-mana (card ?card) (colorless ?colorless))
+   (permanent (id ?land) (card ?other))
+   (could-produce (card ?other) (mana $? ?mana $?))
+   =>
+   (offer-copied ?p ?card ?c ?colorless ?mana (copied-amount ?card ?counters)))
+
+(defrule copy-chosen-color
+   (copies-land (copier ?p) (land ?land))
+   (permanent (id ?p) (card ?card) (controller ?c) (counters $?counters))
+   (permanent (id ?land) (card ?other) (chosen-color ?mana&~nil))
+   (could-produce (card ?other) (chosen TRUE))
+   =>
+   (offer-copied ?p ?card ?c FALSE ?mana (copied-amount ?card ?counters)))
+
 (defrule copy-basic-land-type
    (copies-land (copier ?p) (land ?land))
    (permanent (id ?p) (card ?card) (controller ?c) (counters $?counters))
@@ -162,6 +217,93 @@
    (player (id ?o) (identity $? ?mana $?))
    =>
    (offer-copied ?p ?card ?c FALSE ?mana (copied-amount ?card ?counters)))
+
+; --- Proliferate, as a choose line with this ability ---
+
+(defrule proliferate-permanents
+   (picking (id ?id) (ability proliferate))
+   (permanent (id ?p) (counters $?counters))
+   (test (> (length$ (one-of-each ?counters)) 0))
+   =>
+   (assert (may-pick (for ?id) (object ?p))))
+
+(defrule proliferate-players
+   (picking (id ?id) (ability proliferate))
+   (player (id ?p) (poison ?n&:(> ?n 0)))
+   =>
+   (assert (may-pick (for ?id) (player ?p))))
+
+(defrule proliferate-counters
+   (resolving (ability proliferate))
+   (chosen (object ?p&~nil))
+   (permanent (id ?p) (counters $?counters))
+   =>
+   (assert (todo (action add-counters) (object ?p) (counters (one-of-each ?counters)))))
+
+(defrule proliferate-poison
+   (resolving (ability proliferate))
+   (chosen (player ?p&~nil))
+   =>
+   (assert (todo (action add-poison) (player ?p) (amount 1))))
+
+; --- Artifact tokens with an ability of their own ---
+
+(defrule treasure
+   (choosing (player ?c))
+   (permanent (id ?p) (card treasure) (controller ?c) (tapped FALSE))
+   =>
+   (assert (action (action mana) (player ?c) (object ?p) (card treasure) (tap TRUE) (sacrifice TRUE) (adds W U B R G))))
+
+(defrule clue
+   (choosing (player ?c))
+   (permanent (id ?p) (card clue) (controller ?c))
+   =>
+   (assert (action (action activate) (player ?c) (object ?p) (card clue) (ability clue) (cost 2) (sacrifice TRUE))))
+
+(defrule clue-resolve
+   (resolving (ability clue) (controller ?c))
+   =>
+   (assert (todo (action draw) (player ?c) (count 1))))
+
+(defrule food
+   (choosing (player ?c))
+   (permanent (id ?p) (card food) (controller ?c) (tapped FALSE))
+   =>
+   (assert (action (action activate) (player ?c) (object ?p) (card food) (ability food) (cost 2) (tap TRUE) (sacrifice TRUE))))
+
+(defrule food-resolve
+   (resolving (ability food) (controller ?c))
+   =>
+   (assert (todo (action gain-life) (player ?c) (amount 3))))
+
+(defrule mutagen
+   (choosing (player ?c))
+   (permanent (id ?p) (card mutagen) (controller ?c) (tapped FALSE))
+   =>
+   (assert (action (action activate) (player ?c) (object ?p) (card mutagen) (ability mutagen) (cost 1) (tap TRUE) (sacrifice TRUE)
+                   (speed sorcery))))
+
+(deffacts mutagen-target
+   (needs-target (ability mutagen) (slot 1) (min 1) (max 1)))
+
+(defrule mutagen-choices
+   (picking (id ?id) (ability mutagen))
+   (permanent (id ?p) (types $? Creature $?))
+   =>
+   (assert (may-pick (for ?id) (slot 1) (object ?p))))
+
+(defrule mutagen-resolve
+   (resolving (ability mutagen))
+   (target (slot 1) (object ?p&~nil))
+   =>
+   (assert (todo (action add-counters) (object ?p) (counters +1/+1 1))))
+
+; "You may cast spells this turn as though they had flash": (note (name may-flash) (data ?player) (duration turn))
+(defrule may-flash
+   (choosing (player ?c))
+   (note (name may-flash) (data ?c))
+   =>
+   (assert (allowance (player ?c) (what flash) (amount 1))))
 
 ; --- Restrictions for the turn ---
 
@@ -240,7 +382,8 @@
 ; follows ends this, whether or not it was tapped.
 (defrule stays-tapped
    (note (name stays-tapped) (data ?p))
-   (turn (step untap))
+   (turn (step untap) (active ?c))
+   (permanent (id ?p) (controller ?c))
    ?line <- (todo (action untap) (object ?p))
    =>
    (retract ?line))
@@ -262,3 +405,114 @@
    (permanent (id ?p) (controller ?c) (types $? Land $?))
    =>
    (assert (may-pick (for ?id) (object ?p))))
+
+; --- What this effect has done so far ---
+
+; How many times, such as (times-done destroy)
+(deffunction times-done (?action)
+   (length$ (find-all-facts ((?f did)) (eq ?f:action ?action))))
+
+; The total amount, such as (done-this-way lose-life)
+(deffunction done-this-way (?action)
+   (total-of (find-all-facts ((?f did)) (eq ?f:action ?action)) amount))
+
+; --- What has happened this turn ---
+; (note (name this-turn) (data gained-life ?player) (duration turn)), for "if you gained life this turn"
+
+(deffunction this-turn (?what ?player)
+   (assert (note (name this-turn) (data ?what ?player) (duration turn))))
+
+(defrule this-turn-players
+   (happened (action ?action&gain-life|lose-life|scry|surveil|cast) (player ?p&~nil))
+   =>
+   (this-turn ?action ?p))
+
+(defrule this-turn-attack
+   (happened (action attack) (by ?p))
+   =>
+   (this-turn attack ?p))
+
+(defrule this-turn-draw
+   (happened (action draw-card) (player ?p) (nth ?n&:(>= ?n 2)))
+   =>
+   (this-turn draw-2 ?p))
+
+(defrule this-turn-entered
+   (happened (action enter-battlefield) (object ?e))
+   (permanent (id ?e) (controller ?p) (types $? ?type $?))
+   =>
+   (this-turn (sym-cat entered- ?type) ?p))
+
+(defrule this-turn-new
+   (happened (action enter-battlefield) (object ?e))
+   =>
+   (this-turn new ?e))
+
+(defrule this-turn-left
+   (happened (from battlefield) (was ?e))
+   (permanent (id ?e) (controller ?p))
+   =>
+   (this-turn left ?p))
+
+(defrule this-turn-died
+   (happened (from battlefield) (to graveyard) (was ?e))
+   (permanent (id ?e) (controller ?p) (types $? Creature $?))
+   =>
+   (this-turn died ?p))
+
+(defrule this-turn-sacrificed
+   (happened (action sacrifice) (object ?e))
+   (permanent (id ?e) (controller ?p))
+   =>
+   (this-turn sacrificed ?p))
+
+(defrule this-turn-combat-damage
+   (happened (action damage) (combat TRUE) (player ?p&~nil))
+   =>
+   (this-turn combat-damage ?p))
+
+; --- Counters with a rule of their own ---
+
+; If a permanent with a stun counter would become untapped, remove one from it instead (rule 122.1d).
+(defrule stun-counter
+   ?line <- (todo (action untap) (object ?p))
+   (permanent (id ?p) (tapped TRUE) (counters $?counters&:(> (counter-count stun ?counters) 0)))
+   =>
+   (retract ?line)
+   (assert (todo (action add-counters) (object ?p) (counters stun -1))))
+
+; If a permanent with a finality counter would be put into a graveyard, exile it instead (rule 122.1h).
+(defrule finality-counter
+   (todo (id ?line) (action move) (object ?p) (to graveyard))
+   (permanent (id ?p) (left FALSE) (counters $?counters&:(> (counter-count finality ?counters) 0)))
+   =>
+   (assert (proposal (line ?line) (rule finality) (changes to exile))))
+
+; "If that creature would die this turn, exile it instead", from (note (name exile-if-dies) (data ?p) (duration turn))
+(defrule exile-if-dies
+   (note (name exile-if-dies) (data ?p))
+   (todo (id ?line) (action move) (object ?p) (to graveyard))
+   =>
+   (assert (proposal (line ?line) (rule exile-if-dies) (changes to exile))))
+
+; "This doesn't untap during your untap step", from (stays-tapped-itself (card ?card))
+(deftemplate stays-tapped-itself (slot card))
+
+(defrule stays-tapped-itself
+   (turn (step untap) (active ?c))
+   (stays-tapped-itself (card ?card))
+   (permanent (id ?p) (card ?card) (controller ?c))
+   ?line <- (todo (action untap) (object ?p))
+   =>
+   (retract ?line))
+
+; --- "At the beginning of the next end step" ---
+; (note (name later) (source ?self) (player ?c) (data ?ability ?step ?whose ?about)). whose is any, or the player whose
+; step it must be, and about is what the ability remembers.
+(defrule later
+   ?note <- (note (name later) (source ?source) (player ?c) (data ?ability ?step ?whose ?about))
+   (happened (id ?event) (action begin-step) (step ?step) (player ?p))
+   (test (or (eq ?whose any) (eq ?whose ?p)))
+   =>
+   (retract ?note)
+   (assert (trigger-pending (ability ?ability) (source ?source) (controller ?c) (event ?event) (about ?about))))

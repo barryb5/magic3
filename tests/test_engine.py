@@ -23,13 +23,14 @@ def card(name, types, cost=None, text="", pt=None, supertypes=(), subtypes=(), k
             "faces": [face]}
 
 
+OWN_RULES = "The test that uses this gives it rules."  # so that the parser can't
 CARDS = {
     "forest": card("Forest", "Land", supertypes=["Basic"], subtypes=["Forest"], text="({T}: Add {G}.)"),
     "bear": card("Bear", "Creature", "{1}{G}", pt=(2, 2), subtypes=["Bear"]),
     "boss": card("Boss", "Creature", "{G}", pt=(3, 3), supertypes=["Legendary"]),
     "flash-cat": card("Flash Cat", "Creature", "{G}", pt=(1, 1), keywords=["Flash"]),
-    "ritual": card("Ritual", "Sorcery", "{G}", text="Draw two cards."),
-    "visionary": card("Visionary", "Creature", "{G}", pt=(1, 1), text="When this creature enters, draw a card."),
+    "ritual": card("Ritual", "Sorcery", "{G}", text=OWN_RULES),
+    "visionary": card("Visionary", "Creature", "{G}", pt=(1, 1), text=OWN_RULES),
     "idol": card("Idol", "Artifact", "{1}", text="Indestructible"),
 }
 
@@ -220,6 +221,14 @@ class ClipsTest(unittest.TestCase):
                            ("todo", {"action": "draw", "count": 1}))
 
 
+class BrokenRuleTest(unittest.TestCase):
+    def test_an_error_inside_a_rule_stops_the_game(self):
+        for rule in ("(defrule bad (player (id 0) (life ?n)) => (assert (note (name x) (data (+ ?n word)))))",
+                     "(defrule bad (player (id 0) (life ?life)) (test (> ?life (length$ ?life))) =>)"):
+            with self.assertRaisesRegex(RuntimeError, "word|length"):
+                new_game(rule).nap()
+
+
 class PlanTest(unittest.TestCase):
     def test_rule_erases_a_planned_line(self):
         game = new_game(INDESTRUCTIBLE_IDOL)
@@ -277,6 +286,33 @@ class PlanTest(unittest.TestCase):
     def test_unknown_action_is_an_error(self):
         with self.assertRaisesRegex(ValueError, "teleport"):
             run(new_game().carry_out([{"action": "teleport"}]))
+
+
+class HandlerTest(unittest.TestCase):
+    def do(self, *lines, choices=()):
+        run(self.game.carry_out(list(lines)), *choices)
+
+    def setUp(self):
+        self.game = new_game()
+
+    def test_gaining_or_losing_no_life_is_not_an_event(self):  # rule 119.9
+        self.do({"action": "gain-life", "player": 0, "amount": 0}, {"action": "lose-life", "player": 0, "amount": 0})
+        self.assertEqual(self.game.log, [])
+
+    def test_mill_stops_at_an_empty_library(self):
+        size = len(self.game.state.library(0))
+        self.do({"action": "mill", "player": 0, "count": 3})
+        self.assertEqual((len(self.game.state.library(0)), len(self.game.state.zone("graveyard", 0))), (size - 3, 3))
+        self.do({"action": "mill", "player": 0, "count": 1000})
+        self.assertFalse(self.game.state.library(0) or self.game.state.players[0].drew_from_empty)
+
+    def test_discard_asks_only_when_there_is_a_choice(self):
+        for key in ("bear", "idol", "boss"):
+            put(self.game, 0, key, "hand")
+        self.do({"action": "discard", "player": 0, "count": 1}, choices=["Idol"])
+        self.assertEqual(names(self.game, "graveyard", 0), ["idol"])
+        self.do({"action": "discard", "player": 0, "count": 5})
+        self.assertEqual(self.game.state.zone("hand", 0), [])
 
 
 class StackTest(unittest.TestCase):

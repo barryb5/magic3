@@ -8,15 +8,18 @@ Every change goes through carry_out: write the plan on the whiteboard, let card 
 import inspect
 import random
 import re
+from collections import Counter, defaultdict
+from copy import deepcopy
 from dataclasses import asdict, dataclass
 
 from ..importer.deck import card_key
-from . import announce, attachments, combat
+from ..parser.words import CREATURE_TYPES
+from . import announce, attachments, combat, handlers
 from .checks import CHECKS
 from .handlers import HANDLERS
-from .layers import characteristics
+from .layers import characteristics, subtypes_of
 from .rules import ClipsRules
-from .state import State, face_keywords
+from .state import State, face_keywords, prepare_spell
 from .whiteboard import Whiteboard
 
 NO_PRIORITY = {"untap", "cleanup"}
@@ -33,10 +36,16 @@ BOTTOM = float("inf")  # more cards than any library holds
 BASIC_LAND_MANA = {"Plains": "W", "Island": "U", "Swamp": "B", "Mountain": "R", "Forest": "G"}
 COLORS = {"White": "W", "Blue": "U", "Black": "B", "Red": "R", "Green": "G"}
 HAND_SIZE = 7
-DID_FIELDS = ("action", "object", "player", "amount", "counters")
+DID_FIELDS = ("action", "object", "was", "from", "to", "player", "amount", "counters")
 NAP_LIMIT = 100
 COST_LINES = {"sacrifice": {"action": "sacrifice"}, "tap": {"action": "tap"}, "discard": {"action": "move", "to": "graveyard"},
               "exile": {"action": "move", "to": "exile"}, "return": {"action": "move", "to": "hand"}}
+
+
+def _cost_line(does):
+    if does.startswith("blight-"):
+        return {"action": "add-counters", "counters": {"-1/-1": int(does[len("blight-"):])}}
+    return COST_LINES[does]
 
 
 class IllegalAnswer(Exception):
@@ -68,10 +77,25 @@ def _change_cost(cost, change):
     return ([str(generic)] if generic else []) + [s for s in cost if not s.isdigit()]
 
 
+def copy_data(obj, changes):
+    """The copiable values of a permanent or card, "except" for these changes (rule 707.2)."""
+    face = deepcopy(obj.printed)
+    without = changes.get("without") or []
+    face["supertypes"] = [name for name in face["supertypes"] if name not in without]
+    for slot in ("types", "subtypes", "colors"):
+        face[slot] = face[slot] + [name for name in changes.get(slot) or [] if name not in face[slot]]
+    for slot in ("power", "toughness"):
+        if slot in changes:
+            face[slot] = {"value": changes[slot]}
+    keywords = face_keywords(obj.data, 0 if obj.copy_of else obj.face)
+    keywords += [name for name in changes.get("keywords") or [] if name not in keywords]
+    return {**obj.data, "layout": "token", "keywords": keywords, "faces": [face], "prepares": prepare_spell(obj.data)}
+
+
 def _card_picture(obj):
     face = obj.printed
     return {"id": obj.id, "zone": obj.zone, "card": obj.key, "owner": obj.card.owner, "types": face["types"],
-            "subtypes": face["subtypes"], "supertypes": face["supertypes"], "mana-value": obj.mana_value,
+            "subtypes": subtypes_of(face, obj.keywords), "supertypes": face["supertypes"], "mana-value": obj.mana_value,
             "counters": dict(obj.counters), "suspended": obj.suspended}
 
 
@@ -88,6 +112,7 @@ class Game:
         self.decision = None
         self.choices = []  # every option ID picked; with the seed, this replays the game
         self.log = []  # everything that has happened
+        self.recalled = []  # a spell that has left the stack, for an ability about it that is resolving now
         self.departed = {}  # permanents that just left, as they last were, for "when this dies" triggers
         self.fighters = {}  # permanent ID -> what it is doing in combat
         self.sources = {}  # permanent ID -> the mana abilities the player now choosing could use
@@ -145,9 +170,17 @@ class Game:
             return players[0]
         return (yield from self.ask(player, kind, prompt, [(f"Player {p}", {"player": p}) for p in players]))["player"]
 
-    def ask_color(self, player):
+    def ask_color(self, player, without=None):
         return (yield from self.ask(player, "color", "Choose a color.",
-                                    [(name, {"color": letter}) for name, letter in COLORS.items()]))["color"]
+                                    [(name, {"color": letter}) for name, letter in COLORS.items() if letter != without]))["color"]
+
+    def ask_creature_type(self, player):
+        """Offers the types on this player's own cards, commonest first, and those of what is in play. Others are legal, but
+        nobody has a use for them."""
+        found = Counter(kind for obj in self.state.objects.values() if obj.card and (obj.card.owner == player or obj.zone == "battlefield")
+                        for face in obj.card.data["faces"] for kind in face["subtypes"] if kind in CREATURE_TYPES)
+        names = [kind for kind, _ in sorted(found.items(), key=lambda pair: (-pair[1], pair[0]))] or ["Human"]
+        return (yield from self.ask(player, "creature-type", "Choose a creature type.", [(k, {"kind": k}) for k in names]))["kind"]
 
     @property
     def over(self):
@@ -171,7 +204,8 @@ class Game:
     def picture_of(self, permanent):
         """What card rules see. `left` marks one that has just gone, shown as it last was."""
         return {**self.look(permanent), "counters": dict(permanent.counters), "left": False,
-                "protector": permanent.protector, "chosen-color": permanent.color, "token": permanent.card.token, **permanent.cast,
+                "protector": permanent.protector, "chosen-color": permanent.color, "chosen-type": permanent.kind, "token": permanent.card.token,
+                "prepared": permanent.prepared is not None, **permanent.cast,
                 "attacking": None, "attacked": None, "blocking": None, "blocked": None, **self.fighters.get(permanent.id, {})}
 
     # --- The whiteboard ---
@@ -196,8 +230,16 @@ class Game:
                 return len(self.log) > before
             self.board.clear("todo")
             now = [line for line in plan if line["action"] not in LAST] or plan[:1]
+            if now[0]["action"] == "choose":  # players who choose for the same instruction do so before any of it happens
+                now = [line for line in plan if line["action"] == "choose" and line["ability"] == now[0]["ability"]]
             later = [line.fields for line in plan if line not in now]
             lines = []
+            order = self.state.turn_order(self.state.active)
+            if len({line["action"] for line in now}) == 1 and all(line.get("player") in order for line in now):
+                now.sort(key=lambda line: order.index(line["player"]))
+            if now[0]["action"] == "choose":
+                yield from handlers.choose_together(self, now)
+                now = []
             for line in now:
                 if line["action"] not in HANDLERS:
                     raise ValueError(f"The engine can't carry out {line['action']!r}.")
@@ -230,6 +272,9 @@ class Game:
     def _edit_plan(self):
         """Naps until no replacement effect has a new change to propose (rule 616.1)."""
         while True:
+            # A source of damage that has gone is seen as it last was (rule 113.7a).
+            self.departed.update({id: self.state.last_known[id] for line in self.board.facts("todo") if line["action"] == "damage"
+                                  and (id := line["source"]) in self.state.last_known and id not in self.state.objects})
             self.nap()
             waiting = [(line, found) for line in self.board.facts("todo") if (found := self._proposals(line))]
             if not waiting:
@@ -275,8 +320,17 @@ class Game:
             obj = self.state.objects.get(line.get("object"))
             if line["action"] != "move" or line["to"] != "battlefield" or obj is None:
                 continue
-            face = obj.card.data["faces"][line.get("face") or 0]
             player = obj.card.owner if line.get("controller") is None else line["controller"]
+            card = card_key(obj.card.data["faces"][line.get("face") or 0]["name"])
+            if "copy" not in line and (copies := next(iter(self.rules.stated("enters-as-copy", card)), None)):
+                found, = announce.candidates(self, [{"ability": copies["picks"], "source": obj.id, "controller": player}])
+                options = [(announce.describe(self, c), {"copy": c["object"]}) for c in found[1]]
+                pick = {"copy": "none"}
+                if options:
+                    pick = yield from self.ask(player, "copy", "Enter as a copy of what?", [*options, ("Copy nothing", pick)])
+                self.board.change(line, copy=pick["copy"])
+                return True
+            face = self.arriving(obj, line)["faces"][0]
             if "Aura" in face["subtypes"] and not attachments.host_in(line):
                 hosts = attachments.hosts_as_enters(self, obj, card_key(face["name"]), player)
                 if hosts:
@@ -289,10 +343,23 @@ class Game:
                 else:
                     self.board.erase(line)  # it stays where it is (rule 303.4g)
                 return True
-            if self.rules.stated("enters-choosing", card_key(face["name"])) and "color" not in line:
-                self.board.change(line, color=(yield from self.ask_color(player)))
-                return True
+            for choice in self.rules.stated("enters-choosing", card_key(face["name"])):
+                if choice["what"] == "color" and "color" not in line:
+                    self.board.change(line, color=(yield from self.ask_color(player, choice.get("without"))))
+                    return True
+                if choice["what"] == "type" and "chosen-type" not in line:
+                    self.board.change(line, **{"chosen-type": (yield from self.ask_creature_type(player))})
+                    return True
         return False
+
+    def arriving(self, obj, line):
+        """The card data that this will have on the battlefield once this line moves it there."""
+        side = line.get("face") or 0
+        original = self.state.objects.get(line.get("copy"))
+        if original is None:
+            return obj.card.data if side == 0 else {**obj.card.data, "faces": obj.card.data["faces"][side:]}
+        changes, = self.rules.stated("enters-as-copy", card_key(obj.card.data["faces"][side]["name"]))
+        return copy_data(original, changes)
 
     def _choose_proposal(self, line, proposals):
         may_decline = all(p["optional"] for p in proposals)
@@ -350,22 +417,28 @@ class Game:
             wanted["permanent", id] = self.picture_of(state.objects[id])
         for id, seen in self.departed.items():
             wanted["permanent", id] = seen
+        devotion = defaultdict(Counter)
+        for id, seen in self._characteristics.items():
+            for symbol in (state.objects[id].printed.get("manaCost") or {"symbols": ()})["symbols"]:
+                devotion[seen["controller"]].update({color: 1 for color in "WUBRG" if color in symbol})
         for p in state.players:
             if not p.lost:
                 wanted["player", p.id] = {"id": p.id, "life": p.life, "poison": p.poison,
                                           "hand": len(state.zone("hand", p.id)),
                                           "library": len(state.library(p.id)), "identity": p.identity,
-                                          "spells": p.spells}
-        for id in state.zone("stack"):
-            obj = state.objects[id]
+                                          "spells": p.spells, "devotion": devotion[p.id]}
+        for id in [*state.zone("stack"), *self.recalled]:
+            obj = state.objects.get(id) or state.gone[id]
             targets = obj.choices.get("targets", [])
             wanted["stack-item", id] = {
                 "id": id, "card": obj.card and obj.key, "controller": obj.controller, "targets": len(targets),
+                "spent": obj.choices.get("spent", 0),
                 "target-objects": [t["object"] for t in targets if "object" in t],
                 "target-players": [t["player"] for t in targets if "player" in t]}
             wanted["stack-item", id].update(
                 {"types": obj.printed["types"], "colors": obj.printed["colors"], "keywords": obj.keywords,
-                 "mana-value": obj.mana_value} if obj.card else {"ability": obj.ability["ability"]})
+                 "subtypes": subtypes_of(obj.printed, obj.keywords), "supertypes": obj.printed["supertypes"],
+                 "costs-x": "X" in (obj.printed["manaCost"] or {"symbols": ()})["symbols"], "mana-value": obj.mana_value} if obj.card else {"ability": obj.ability["ability"]})
         for id in state.zone("phased-out"):
             wanted["phased-out", id] = {"id": id}
         for zone in [state.zone("exile"), *(state.zone("graveyard", p.id) for p in state.players)]:
@@ -377,7 +450,7 @@ class Game:
                 controller = line.get("controller")
                 wanted["entering", line.id] = {
                     "line": line.id, "object": obj.id, "round": len(line.get("considered") or []),
-                    "card": card_key(obj.card.data["faces"][line.get("face") or 0]["name"]),
+                    "card": card_key((face := self.arriving(obj, line)["faces"][0])["name"]), "types": face["types"],
                     "controller": obj.card.owner if controller is None else controller,
                     **(obj.how_cast() if obj.zone == "stack" else {})}
         for key, fact in list(self._picture.items()):
@@ -462,6 +535,7 @@ class Game:
         state.resolved.clear()
         state.last_known.clear()
         self.expire("next-turn", state.active)
+        self.start_lasting(state.active)
         for obj in state.permanents():
             obj.ready = obj.ready or self.look(obj)["controller"] == state.active
         state.steps, state.ending = list(STEPS), False
@@ -544,6 +618,12 @@ class Game:
             for fact in self.board.facts(kind):
                 if fact.get("duration") == duration and (player is None or fact.get("player") == player):
                     self.board.erase(fact)
+
+    def start_lasting(self, player):
+        """What lasts until the end of this player's next turn now ends with the turn."""
+        for fact in self.board.facts("permit"):
+            if fact.get("duration") == "end-next-turn" and fact["player"] == player:
+                self.board.change(fact, duration="turn")
 
     def _empty_pools(self):
         for p in self.state.players:
@@ -646,10 +726,19 @@ class Game:
         state.resolved[key] += 1
         yield from self.follow_rules({**about, "nth": state.resolved[key]})
         if obj.id in state.objects:
-            yield from self._leave_stack(obj)
+            yield from self._leave_stack(obj, done=True)
 
-    def _leave_stack(self, obj):
-        if obj.card:
+    def _leave_stack(self, obj, done=False):
+        """Once `done`, an Adventure is exiled (rule 715.3d) and an Omen is shuffled into its owner's library."""
+        kinds = obj.printed["subtypes"] if obj.card and done and not obj.card.token else []
+        if "Adventure" in kinds:
+            yield from self.carry_out([{"action": "move", "object": obj.id, "to": "exile"}])
+            if (new := self.state.objects.get(self.state.became.get(obj.id))) and new.zone == "exile":
+                new.adventured = True
+        elif "Omen" in kinds:
+            yield from self.carry_out([{"action": "move", "object": obj.id, "to": "library"}])
+            yield from self.carry_out([{"action": "shuffle", "player": obj.card.owner}])
+        elif obj.card:
             yield from self.carry_out([{"action": "move", "object": obj.id, "to": "graveyard"}])
         else:
             self.state.remove(obj)
@@ -658,9 +747,10 @@ class Game:
     def follow_rules(self, about):
         """Carries out what card rules say this spell or ability does."""
         known = self.state.last_known
-        self.departed = {id: known[id] for id in (about.get("about"), *(about.get("paid-with") or [])) if id in known}
+        self.departed = {id: known[id] for id in (about.get("about"), about.get("source"), *(about.get("paid-with") or [])) if id in known}
+        self.recalled = [id for id in (about.get("about"),) if id in self.state.gone and self.state.gone[id].zone == "stack"]
         self._draw_picture()
-        self.departed = {}
+        self.departed, self.recalled = {}, []
         fields = {k: v for k, v in about.items() if k not in ("targets", "chosen", "since") and v is not None}
         posted = [self.board.post("resolving", **fields, timestamp=self.state.next_timestamp())]
         for kind, picks in (("target", about.get("targets")), ("chosen", about.get("chosen"))):
@@ -690,6 +780,8 @@ class Game:
         self._draw_picture()
         choosing = board.post("choosing", player=player)
         self.nap()
+        self.flash_types = {kind for fact in board.facts("allowance") if fact["player"] == player and fact["what"] == "flash-types"
+                            for kind in fact["types"]}
         limits = self._read_allowances(player)
         for obj in state.permanents():
             seen = self.look(obj)
@@ -709,8 +801,12 @@ class Game:
                 self._offer_hand_abilities(state.objects[id], player)
             for obj in state.permanents():
                 self._offer_loyalty_abilities(obj, player)
+                if obj.prepared in state.objects and self.look(obj)["controller"] == player:
+                    self._offer_card(state.objects[obj.prepared], player, timely, face=1)
             for id in state.zone("exile"):
                 obj = state.objects[id]
+                if obj.adventured and obj.card.owner == player:
+                    self._offer_card(obj, player, timely, may_play_land, permit={"play": True})
                 if obj.foretold is not None and obj.foretold < state.turn and obj.card.owner == player:
                     self._offer_card(obj, player, timely, foretold=True)
             for permit in board.facts("permit"):
@@ -718,15 +814,17 @@ class Game:
                 if obj is None:
                     board.erase(permit)
                 elif permit["player"] == player:
-                    self._offer_card(obj, player, timely, permit=permit)
+                    self._offer_card(obj, player, timely, may_play_land and bool(permit.get("play")), permit=permit)
+            for id in state.zone("graveyard", player):
+                self._offer_from_graveyard(state.objects[id], player, timely)
         else:
             for obj in free:
                 self._offer_card(obj, player, True, free=True, face=face)
         self.nap()
         board.erase(choosing)
         found = [dict(a.fields) for a in board.facts("action")
-                 if self._can_tap(a) and (own_main or a.get("speed") != "sorcery")]
-        discount = sum(change["amount"] for change in board.facts("cost-change") if change["player"] == player)
+                 if self._can_tap(a) and self._has_counters(a) and (own_main or a.get("speed") != "sorcery")]
+        changes = [change for change in board.facts("cost-change") if change["player"] == player]
         for kind in ("action", "cost-change"):
             board.clear(kind)
         self.expire("choice")
@@ -736,8 +834,15 @@ class Game:
         for a in found:
             if a["action"] == "mana" and "pay-with" not in a:  # those are used only if the player chooses to
                 self.sources.setdefault(a["object"], []).append(a)
-            elif a["action"] == "cast" and discount:
+            elif a["action"] in ("cast", "activate") and (discount := sum(
+                    c["amount"] for c in changes if c.get("object") in (None, a["object"]) and c.get("card") in (None, a["card"])
+                    and c.get("ability") == (a["ability"] if a["action"] == "activate" else None))):
                 a["cost"] = _change_cost(a.get("cost", []), discount)
+        # Mana that can only be spent on some things is made while paying for one of them, not before.
+        found = [a for a in found if "only" not in a and "only-ability" not in a]
+        for a in found:
+            for shown in ("types", "subtypes", "supertypes", "colors", "mana-value"):
+                a.pop(shown, None)
         if free is not None:
             found = [a for a in found if a["action"] == "cast"]
         return announce.possible(self, found)
@@ -762,18 +867,23 @@ class Game:
     def _offer_card(self, obj, player, timely, may_play_land=False, permit=None, free=False, face=None,
                     foretold=False):
         """timely: whether a sorcery could be cast now, or this player's spells have flash."""
+        in_blocks = self.state.step == "declare-blockers" and self.state.active == player
         data = obj.card.data
-        sides = range(len(data["faces"]) if data["layout"] == "modal_dfc" else 1) if face is None else [face]
+        two = data["layout"] in ("modal_dfc", "split", "adventure") and not obj.adventured
+        sides = range(len(data["faces"]) if two else 1) if face is None else [face]
         for face_number in sides:
             face = data["faces"][face_number]
             offer = {"player": player, "object": obj.id, "card": card_key(face["name"]), "face": face_number,
                      "from": obj.zone}
             if not self._has_rules(face):
                 continue
+            options = self.rules.stated("cast-option", offer["card"])
+            sneaking = in_blocks and any(option["name"] == "sneak" for option in options)
+            usual = timely or self.flash_types & set(face["types"]) or "Instant" in face["types"] or "Flash" in face_keywords(data, face_number)
             if "Land" in face["types"]:
-                if may_play_land and obj.zone == "hand":
+                if may_play_land and (obj.zone == "hand" or permit):
                     self.board.post("action", action="play-land", **offer)
-            elif (face["manaCost"] or free) and (timely or "Instant" in face["types"] or "Flash" in face_keywords(data, face_number)):
+            elif (face["manaCost"] or free) and (usual or sneaking):
                 if permit:
                     offer.update({k: permit[k] for k in ("exile", "permit") if k in permit})
                 if free:
@@ -789,18 +899,36 @@ class Game:
                         self._offer_cast(offer, option["cost"] + extra, pay_with, paid="foretold")
                     continue
                 cost = [] if free else list(face["manaCost"]["symbols"])
-                self._offer_cast(offer, cost + extra, pay_with)
-                for option in self.rules.stated("cast-option", offer["card"]):
+                if usual:
+                    self._offer_cast(offer, cost + extra, pay_with)
+                for option in options:
+                    if not (in_blocks if option["name"] == "sneak" else usual):
+                        continue
                     if option.get("instead") and free:
                         continue  # only one alternative cost can apply (rule 118.9a)
                     if option.get("gift") and len(self.state.turn_order()) < 2:
                         continue
                     price = option.get("cost", []) if option.get("instead") else cost + option.get("cost", [])
                     self._offer_cast(offer, price + extra, pay_with + option.get("pay-with", []), paid=option["name"],
-                                     **({"gift": option["gift"]} if "gift" in option else {}))
+                                     **{k: option[k] for k in ("gift", "least", "most") if k in option})
+
+    def _offer_from_graveyard(self, obj, player, timely):
+        """Flashback, and other ways to cast a card from the graveyard for a cost of their own."""
+        ways = self.rules.stated("graveyard-cast", obj.key)
+        if ways and self._has_rules(obj.printed) and (timely or "Instant" in obj.printed["types"]):
+            offer = {"player": player, "object": obj.id, "card": obj.key, "face": obj.face, "from": "graveyard", "exile": True}
+            must = self.rules.stated("cast-cost", obj.key)
+            for way in ways:
+                self._offer_cast(offer, way.get("cost", []) + [s for cost in must for s in cost.get("cost", [])],
+                                 [name for cost in (way, *must) for name in cost.get("pay-with") or []], paid=way["name"])
 
     def _offer_cast(self, offer, cost, pay_with, **how):
-        self.board.post("action", action="cast", cost=cost, **offer, **how, **({"pay-with": pay_with} if pay_with else {}))
+        """Shows rules what kind of spell it is too, for those that change what it costs."""
+        obj = self.state.objects[offer["object"]]
+        face = obj.card.data["faces"][offer["face"]]
+        shown = {"types": face["types"], "subtypes": subtypes_of(face, face_keywords(obj.card.data, offer["face"])),
+                 "supertypes": face["supertypes"], "colors": face["colors"], "mana-value": (face["manaCost"] or {"manaValue": 0})["manaValue"]}
+        self.board.post("action", action="cast", cost=cost, **shown, **offer, **how, **({"pay-with": pay_with} if pay_with else {}))
 
     def _offer_hand_abilities(self, obj, player):
         if not self._has_rules(obj.printed):
@@ -831,6 +959,11 @@ class Game:
         obj = self.state.objects[action["object"]]
         seen = self.look(obj)
         return not obj.tapped and (obj.ready or "Creature" not in seen["types"] or "haste" in seen["keywords"])
+
+    def _has_counters(self, action):
+        """Whether it has the counters that this would remove as a cost."""
+        has = self.state.objects[action["object"]].counters
+        return all(has[name] >= n for name, n in (action.get("counters") or {}).items())
 
     def label(self, action):
         obj = self.state.objects[action["object"]]
@@ -885,8 +1018,13 @@ class Game:
                                         "counters": {"loyalty": change}}])
         if action.get("to-hand"):
             yield from self.carry_out([{"action": "move", "object": source, "to": "hand"}])
+        if action.get("counters"):
+            yield from self.carry_out([{"action": "add-counters", "object": source,
+                                        "counters": {name: -n for name, n in action["counters"].items()}}])
         if action.get("sacrifice"):
             yield from self.carry_out([{"action": "sacrifice", "object": source}])
+        if action.get("exile"):
+            yield from self.carry_out([{"action": "move", "object": source, "to": "exile"}])
         if action.get("discard"):
             yield from self.carry_out([{"action": "move", "object": source, "to": "graveyard"}])
         self.happened("activate", player=player, ability=action["ability"], object=source, card=action["card"])
@@ -908,10 +1046,17 @@ class Game:
         if action.get("gift"):
             spell.choices["promised"] = yield from self.ask_player(
                 player, "gift", "Who is promised the gift?", self.state.turn_order(player)[1:])
+        if action.get("paid") == "sneak":  # it will attack what the creature returned for it was attacking (rule 702.190b)
+            spell.choices["attacks"] = next((self.state.attacks.get(id) for does, id in payment["objects"] if does == "return"), None)
+        before = self.state.players[player].mana_spent
         yield from self.pay(player, payment)
+        spell.choices["spent"] = self.state.players[player].mana_spent - before
         if old.zone == "command":
             self.state.players[player].commander_casts[spell.card.id] += 1
         self.state.players[player].spells += 1
+        for obj in self.state.permanents():
+            if obj.prepared == old.id:
+                obj.prepared = None
         self.happened("cast", player=player, object=spell.id, card=spell.key, source=action.get("permit"))
         self.report_targets(spell)
         self._react()
@@ -919,22 +1064,31 @@ class Game:
     def pay(self, player, payment):
         """Uses the mana abilities in the payment's order, then spends the mana, life and objects."""
         pool = self.state.players[player].pool
+        before, narrow = Counter(pool), Counter()
         for step in payment["steps"]:
             ability = step["ability"]
             for mana in step["spend"]:
                 pool.remove(mana)
-            if ability["action"] == "waterbend":  # tapping pays for {1} directly, without making mana
-                yield from self.carry_out([{"action": "tap", "object": ability["object"]}])
+            if ability["action"] in ("waterbend", "delve"):  # this pays for one mana directly, without making any
+                yield from self.carry_out([{"action": "tap", "object": ability["object"]} if ability["action"] == "waterbend"
+                                           else {"action": "move", "object": ability["object"], "to": "exile"}])
+                if step["mana"] != ["waterbend"]:
+                    pool += step["mana"]
+                    self.state.players[player].mana_spent -= 1
             else:
+                if "only" in ability or "only-ability" in ability:
+                    narrow.update(step["mana"])
                 yield from self._use_mana_ability(ability, step["mana"])
         for mana in payment["spend"]:
             if mana != "waterbend":
                 pool.remove(mana)
                 self.state.players[player].mana_spent += 1
+        for mana in ((Counter(pool) - before) & narrow).elements():
+            pool.remove(mana)  # it can't be spent on anything else, so it isn't kept
         if payment.get("life"):
             yield from self.carry_out([{"action": "lose-life", "player": player, "amount": payment["life"]}])
         if payment.get("objects"):
-            yield from self.carry_out([{**COST_LINES[does], "object": id} for does, id in payment["objects"]])
+            yield from self.carry_out([{**_cost_line(does), "object": id} for does, id in payment["objects"]])
 
     def _use_mana_ability(self, ability, mana):
         """Mana abilities don't use the stack (rule 605.3b)."""

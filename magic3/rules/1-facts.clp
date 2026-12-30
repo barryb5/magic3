@@ -8,6 +8,7 @@
 (deftemplate player
    (slot id) (slot life) (slot poison) (slot hand) (slot library)
    (slot spells)                         ; cast this turn
+   (multislot devotion)                  ; colour then number: G 3
    (multislot identity))                 ; the colours of this player's commander
 
 (deftemplate permanent
@@ -23,14 +24,17 @@
    (slot attacked)                       ; that planeswalker or battle
    (slot blocked) (slot blocking)        ; whether it was blocked, once that is decided, or the attacker it blocks
    (slot attached-to) (slot attached-player)   ; the permanent or player this Aura or Equipment is on
-   (slot chosen-color)                   ; as it entered
+   (slot chosen-color) (slot chosen-type)   ; as it entered
+   (slot prepared)                       ; whether it may cast a copy of its second half
    (slot protector) (slot token)         ; the player who defends a battle, and whether it is a token
    (slot x) (slot paid) (slot cast-from) ; as chosen for the spell that became it. cast-from is nil if it wasn't cast
    (slot left))                          ; TRUE if it has just gone, shown as it last was
 
 ; A spell, or an ability, whose card is nil.
 (deftemplate stack-item
-   (slot id) (slot card) (slot controller) (multislot types) (multislot colors) (slot mana-value)
+   (slot id) (slot card) (slot controller) (multislot types) (multislot subtypes) (multislot supertypes) (multislot colors)
+   (slot mana-value) (slot costs-x)      ; whether its mana cost has an X
+   (slot spent)                          ; how much mana was spent to cast it
    (slot ability) (multislot keywords)   ; an ability's name, or a spell's keywords
    (slot targets) (multislot target-objects) (multislot target-players))   ; how many targets, and which
 
@@ -44,7 +48,7 @@
 
 ; A card about to enter the battlefield because of this to-do line.
 (deftemplate entering
-   (slot line) (slot object) (slot card) (slot controller)
+   (slot line) (slot object) (slot card) (multislot types) (slot controller)
    (slot x) (slot paid) (slot cast-from) ; as in permanent, if it is a spell resolving
    (slot round))                         ; goes up each time a replacement changes the line
 
@@ -69,6 +73,7 @@
    (slot from) (slot promised)           ; the zone it was cast from, and who was promised a gift
    (slot nth)                            ; times this ability of this source has resolved this turn, with this one
    (slot color)                          ; from a choose-color line
+   (slot asked)                          ; from an offer line, the player it was made to
    (slot timestamp))                     ; for any continuous effect it creates
 
 ; Posted beside resolving: its targets that are still legal, and what a choose line picked.
@@ -77,7 +82,8 @@
 
 ; Posted beside resolving in every step after the first: each thing this effect has already done, such as draw-card, for
 ; "a player who drew a card this way".
-(deftemplate did (slot id) (slot action) (slot object) (slot player) (slot amount) (multislot counters))
+(deftemplate did (slot id) (slot action) (slot object) (slot was) (slot from) (slot to) (slot player) (slot amount)
+   (multislot counters))
 
 ; Someone is about to pick targets, or make another choice. Rules answer with a may-pick for each legal choice.
 (deftemplate picking
@@ -94,11 +100,17 @@
    (multislot mana) (multislot counters) (multislot objects)
    (slot suspend) (slot step)
    (slot host) (slot host-player)        ; for attach, or an Aura entering: what it goes on
-   (slot color)                          ; for a permanent entering, the colour chosen; the engine fills this in
+   (slot color) (slot chosen-type)       ; for a permanent entering, what was chosen; the engine fills these in
+   (slot copy)                           ; for create-token, what to copy; for a permanent entering, the engine fills this in
    (slot ability) (slot otherwise)       ; the next step of this effect, and the one if an offer is refused
    (slot position)                       ; for a move to a library, how far from the top: 7 is seventh
    (slot shuffle)                        ; FALSE for a search that doesn't shuffle afterwards
-   (slot rest)                           ; for dig, where the cards not taken go: graveyard or bottom
+   (slot rest)                           ; for dig, where the cards not taken go: graveyard, bottom, bottom-ordered or top.
+                                         ; for search, where all but the first card found go
+   (slot most) (slot from)               ; for dig, how many may be taken; for choose, hand to pick from there
+   (multislot without)                   ; types that a card to find must not have
+   (multislot pay-with)                  ; for an offer, names of object-cost facts, as in action
+   (slot attacking)                      ; TRUE for create-token, if they enter attacking
    (slot least) (multislot cost) (slot waterbend) (slot exile) (slot haste)
    (slot name) (multislot types) (multislot subtypes) (multislot supertypes) (multislot colors)
    (multislot keywords) (slot power) (slot toughness)
@@ -110,8 +122,10 @@
    (multislot cost) (slot tap) (slot sacrifice) (slot discard)
    (slot speed)                          ; sorcery, if it can only be used when a sorcery could be cast
    (slot paid)                           ; the cast-option this uses, such as overload
-   (slot most)                           ; modes that may be chosen, if not the usual number
-   (slot exile)
+   (slot least) (slot most)              ; modes that must and may be chosen, if not the usual number
+   (slot exile)                          ; for cast, exile the spell instead of putting it anywhere; or a cost of exiling it
+   (multislot counters)                  ; a cost of removing these from it
+   (slot waterbend)                      ; tapping artifacts and creatures helps pay
    (multislot pay-with)                  ; names of object-cost facts: things to sacrifice, discard and so on
    (slot free)                           ; TRUE if its mana cost isn't paid
    (slot permit)                         ; copied from a permit
@@ -119,7 +133,10 @@
    (slot gift) (slot to-hand) (slot loyalty)   ; promises a gift; costs returning it to hand; loyalty as in loyalty-ability
    (slot defender) (slot attacked)       ; for attack, as in permanent
    (slot attacker)                       ; for block, the attacker blocked
-   (multislot adds))                     ; for mana: the choices, such as C or GU
+   (multislot adds)                      ; for mana: the choices, such as C or GU
+   (multislot only) (multislot only-ability)   ; for mana that can be spent only on some spells, or some abilities: any or
+                                         ; all, then types. Without the second, on no abilities
+   (multislot types) (multislot subtypes) (multislot supertypes) (multislot colors) (slot mana-value))   ; of a spell to cast
 
 (deftemplate proposal
    (slot line) (slot rule) (slot source)
@@ -134,23 +151,27 @@
 
 (deftemplate may-pick (slot for) (slot slot (default 1)) (slot object) (slot player))
 
-; This player may cast this card from where it is. The duration is turn, or choice for this one time.
+; This player may cast this card from where it is, or with play TRUE, also play it as a land. The duration is turn,
+; end-next-turn for the end of that player's next turn, or choice for this one time.
 ; pay-with is an extra cost, as in action. permit names the source of the permission, and a cast event repeats it.
 (deftemplate permit
-   (slot player) (slot object) (slot duration) (slot exile) (multislot pay-with) (slot permit))
+   (slot player) (slot object) (slot duration) (slot exile) (multislot pay-with) (slot permit) (slot play))
 
 ; what is lands, for extra land plays; hand-size, for no maximum; flash, to cast spells as though they had flash; or
-; free-spells, to cast spells from hand without paying their mana costs
-(deftemplate allowance (slot player) (slot what) (slot amount) (slot source))
-(deftemplate cost-change (slot player) (slot amount) (slot source))
+; free-spells, to cast spells from hand without paying their mana costs; or flash-types, to cast these types as flash does
+(deftemplate allowance (slot player) (slot what) (slot amount) (slot source) (multislot types))
+; For every spell this player casts, or only for this object and this side of it, or for this ability of it.
+(deftemplate cost-change (slot player) (slot object) (slot card) (slot ability) (slot amount) (slot source))
 
 (deftemplate effect
    (slot source) (slot timestamp)
-   (slot duration)                       ; source, turn, or next-turn for the player named
+   (slot duration)                       ; source, turn, next-turn for the player named, or always
    (slot player)
    (multislot affects)                   ; object IDs, or a description: types Creature controller you. attached source is
                                          ; whatever the source is attached to
-   (multislot operations))               ; layer 6 add-keywords flying layer 7c power 1 toughness 1
+   (multislot operations)                ; layer 6 add-keywords flying layer 7c power 1 toughness 1
+   (slot each))                          ; for "+1/+1 for each Elf", the Elf. CLIPS merges facts that are the same, and this
+                                         ; keeps one effect for each apart
 
 ; Prevents damage to a player, to an object, or from a source. Those left out match anything. With combat TRUE, only
 ; combat damage. With an amount, only that much in all.
@@ -164,13 +185,20 @@
 ; If this attacker is blocked, by at least and at most this many creatures
 (deftemplate limit (slot attacker) (slot least (default 1)) (slot most))
 
+; What a player must pay for this attack. Several for one attack are added up.
+(deftemplate attack-cost (slot option) (slot source) (multislot cost))
+
 (deftemplate note (slot name) (slot source) (multislot data) (slot duration) (slot player))
 
 ; --- Facts that card files state about a card, for the shared rules to use. ---
 
 (deftemplate taps-for (slot card) (multislot mana) (slot ability) (multislot cost))
 (deftemplate enters-tapped (slot card))
+(deftemplate enters-prepared (slot card))
 (deftemplate enters-tapped-unless (slot card) (slot life) (multislot reveal))
+; Mana of a land whose abilities are written as rules, for lands that copy what others could produce. With chosen, it is the
+; colour chosen as it entered.
+(deftemplate could-produce (slot card) (multislot mana) (slot chosen))
 (deftemplate copies-mana (slot card) (slot whose) (slot colorless))   ; whose is yours or opponents
 (deftemplate grants (slot card) (slot what) (slot amount (default 1)))
 
@@ -185,7 +213,8 @@
    (slot without))                       ; no targets if this cast-option was used
 (deftemplate modes (slot card) (slot ability (default spell)) (slot min) (slot max) (multislot extra-cost))
 (deftemplate mode (slot card) (slot ability (default spell)) (slot number) (slot text) (multislot cost))
-(deftemplate cast-option (slot card) (slot name) (multislot cost) (slot instead) (multislot pay-with) (slot gift))
+(deftemplate cast-option (slot card) (slot name) (multislot cost) (slot instead) (multislot pay-with) (slot gift)
+   (slot least) (slot most))             ; modes to choose if it is used
 (deftemplate cast-cost (slot card) (multislot cost) (multislot pay-with))   ; an additional cost that must be paid
 (deftemplate hand-ability (slot card) (slot does) (multislot cost) (multislot pay-with))
 (deftemplate loyalty-ability (slot card) (slot does) (slot loyalty))   ; loyalty is the cost: 1, -2 or -X
@@ -195,7 +224,9 @@
 ; picking with this ability to say which can pay it. But rules can't see hands, so with (from hand) the engine offers
 ; the cards there that match the types, subtypes and colors given, if any.
 (deftemplate object-cost
-   (slot ability) (slot does) (slot count (default 1)) (slot from) (multislot types) (multislot subtypes) (multislot colors))
+   (slot ability) (slot does) (slot count (default 1)) (slot from)
+   (slot total)                          ; the total power they must have, instead of a count, as for crew
+   (multislot types) (multislot subtypes) (multislot colors))
 
 ; What an Aura can enchant: a permanent with any of these types, or any permanent if none are given, or a player.
 ; controller is you or opponent. The engine reads this to know that the spell needs a target. A card with a narrower rule
@@ -203,7 +234,17 @@
 (deftemplate enchant (slot card) (multislot types) (slot controller) (slot player))
 
 ; "As this enters, choose a color." It is then the permanent's chosen-color.
-(deftemplate enters-choosing (slot card) (slot what))
+; With what as type, it is a creature type, and then its chosen-type. without is a colour that can't be chosen.
+(deftemplate enters-choosing (slot card) (slot what) (slot without))
+
+; "You may have this enter as a copy of ...". Rules say what, as may-picks for the ability that picks names. The rest is "except it's ...",
+; as for a create-token line.
+(deftemplate enters-as-copy
+   (slot card) (slot picks) (multislot types) (multislot subtypes) (multislot keywords) (multislot without)
+   (slot power) (slot toughness))
+
+; Another cost to cast a card for from the graveyard, after which it is exiled. name is what a permanent or spell is paid with.
+(deftemplate graveyard-cast (slot card) (slot name) (multislot cost) (multislot pay-with))
 
 ; --- And some for the shared rules ---
 

@@ -480,7 +480,7 @@ class RealAuraTest(AttachCase):
         self.assertEqual(names(self.game, "exile"), ["sphere-grid"])
         self.settle()
         self.assertEqual((names(self.game, "exile"), self.last().key, self.last().controller), ([], "sphere-grid", 1))
-        self.assertEqual(self.game.board.facts("note"), [])
+        self.assertEqual([n for n in self.game.board.facts("note") if n["name"] != "this-turn"], [])
 
     def test_610_3_nothing_is_exiled_if_sheltered_by_ghosts_has_already_left(self):
         grid, bear = self.put("sphere-grid", 1), self.put("bear")
