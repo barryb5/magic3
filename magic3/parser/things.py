@@ -155,6 +155,11 @@ def _size(things, match):
     things.add(f"({COMPARE[match[4] or '']} {{{match[2].replace(' ', '-')}}} {match[3]})")
 
 
+@after(r"with (lesser|greater) power(?: than ~)?")
+def _weaker(things, match):
+    things.add(f"({'<' if match[2].lower() == 'lesser' else '>'} {{power}} (power-of ?self))")
+
+
 @after(r"with mana value (?:X or less|less than or equal to X)")
 def _size_x(things, match):
     things.add("(<= {mana-value} ?x)")
@@ -340,6 +345,11 @@ def read_things(text):
         things.kind, things.affects = "stack-item", None
         things.tests.insert(0, "(neq {card} nil)")
         text = match[1]
+    elif re.fullmatch(r"activated or triggered ability", text, re.I) and things.kind == "permanent":
+        things.kind, things.affects, text = "stack-item", None, None
+        things.tests.insert(0, "(eq {card} nil)")
+    elif re.fullmatch(r"spells?, activated ability, or triggered ability", text, re.I) and things.kind == "permanent":
+        things.kind, things.affects, text = "stack-item", None, None
     elif re.fullmatch(r"spells? or abilit(?:y|ies)", text, re.I) and things.kind == "permanent":
         things.kind, things.affects, text = "stack-item", None, None
     elif match := re.fullmatch(r"(?:(.+) )?cards?", text, re.I):

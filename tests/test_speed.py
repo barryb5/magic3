@@ -146,7 +146,7 @@ class MaxSpeedTest(SpeedCase):
         self.assertFalse(any("Cast Bear" in self.game.label(a) for a in self.game.available_actions(0)))
 
     def test_an_ability_that_cannot_be_made_to_wait_for_max_speed_is_refused(self):
-        for text in ("Max speed — You may cast this card from your graveyard.", "Max speed — Ward {2}", "Max speed — If you would draw a card, draw two cards instead."):
+        for text in ("Max speed — You may cast this card from your graveyard.", "Max speed — Ward {2}", "Max speed — You may look at the top card of your library any time."):
             self.refuses(text, keywords=["Max speed"])
 
     def test_unless_you_have_max_speed(self):

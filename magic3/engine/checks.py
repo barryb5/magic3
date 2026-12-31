@@ -80,7 +80,7 @@ def legend_rule(game):
     groups = defaultdict(list)
     for obj in game.state.permanents():
         seen = game.look(obj)
-        if "Legendary" in seen["supertypes"]:
+        if "Legendary" in seen["supertypes"] and "no-legend-rule" not in seen["keywords"]:
             groups[seen["controller"], seen["name"]].append(obj.id)
     for (player, _), ids in groups.items():
         if len(ids) > 1:

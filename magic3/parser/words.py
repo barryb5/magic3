@@ -77,9 +77,9 @@ SUBTYPES = {form: word for word in _CREATURES + sum(_OTHERS.values(), []) for fo
 KEYWORDS = """
     flying reach defender haste vigilance trample deathtouch lifelink first-strike double-strike menace indestructible hexproof
     shroud flash evolve exalted split-second plainswalk islandwalk swampwalk mountainwalk forestwalk prowess
-    nonbasic-landwalk start-your-engines!""".split()
+    nonbasic-landwalk start-your-engines! shadow fear intimidate skulk horsemanship infect wither decayed flanking""".split()
 # These work too, but only on a card that has them printed, not when something else gives them.
-PRINTED_KEYWORDS = "changeling convoke improvise delve storm cascade station increment daybound nightbound umbra-armor rebound soulbond".split()
+PRINTED_KEYWORDS = "changeling convoke improvise delve storm cascade station increment daybound nightbound umbra-armor rebound soulbond unleash ascend".split()
 # Words that only matter when a deck is built.
 DECK_KEYWORDS = {"partner"}
 # Italic words with no rules meaning (rule 207.2c). Anything else before a dash may change how an ability works.
@@ -92,7 +92,7 @@ ABILITY_WORDS = """
 # Keywords that change what follows their dash. Any other word there that the card's data lists is a flavor word (207.2d).
 DASH_KEYWORDS = "boast companion exhaust forecast power-up max-speed renew solved unlock".split()
 # Counters with no rules of their own, plus those the layers or state-based actions handle.
-COUNTERS = """+1/+1 -1/-1 loyalty charge quest time lore dream verse age storage study page oil blood ki fade level luck gem
+COUNTERS = """+1/+1 -1/-1 loyalty charge quest time lore dream verse age fuse storage study page oil blood ki fade level luck gem
     depletion divinity growth energy-cell brick bounty plan stun
     indestructible flying deathtouch haste hexproof lifelink menace reach trample vigilance
     finality hone hope nest rust training vow wish""".split()

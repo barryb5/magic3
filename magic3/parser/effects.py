@@ -15,7 +15,7 @@ from .words import CARD_TYPES, COLORS, PRINTED_KEYWORDS, ROLES, SPELL_TYPES, SUB
 EFFECTS = []
 LONG = []  # patterns for instructions that take several sentences
 N = rf"(?:{NUMBER}|X)"
-WHO = (r"(?:you|target (?:player|opponent)|each (?:player|opponent|other player)|that player|they|its controller|its owner|"
+WHO = (r"(?:you|defending player|target (?:player|opponent)|each (?:player|opponent|other player)|that player|they|its controller|its owner|"
        r"(?:enchanted|equipped) creature's controller|that (?:creature|permanent|spell|artifact|land)'s (?:controller|owner))")
 LANDS = {"Plains", "Island", "Swamp", "Mountain", "Forest"}
 
@@ -174,6 +174,10 @@ def quantity(ability, text):
         slot = match[2].lower().replace(" ", "-")
         var = f"?{ability.var()}-{slot}"
         return Amount(f"(max 0 {var})", ability.about_ref(whose, slot, var), reads=whose.var not in ability.removed)
+    if match := re.fullmatch(r"(target .+?)'s (power|toughness|mana value)", text, re.I):
+        whose, slot = on_battlefield(what(ability, match[1])), match[2].lower().replace(" ", "-")
+        var = f"?{ability.var()}-{slot}"
+        return Amount(f"(max 0 {var})", ability.about_ref(whose, slot, var), reads=True)
     if re.fullmatch(r"the amount of mana spent to cast ~", text, re.I) and not ability.spell:
         return Amount("?spent", ["(permanent (id ?self) (spent ?spent))"])
     if re.fullmatch(r"the amount of mana spent to cast that spell", text, re.I):
@@ -231,6 +235,8 @@ def how_many(ability, text):
         whose = SELF if match[2] == "~" else pronoun(ability)
         var = f"{ability.var()}-counters"
         return Amount(f"(counter-count {match[1]} ?{var})", ability.about_ref(whose, "counters", f"$?{var}"), True)
+    if re.fullmatch(r"spells? you've cast this turn", text, re.I):
+        return Amount("?spells", ["(player (id ?c) (spells ?spells))"], True)
     if re.fullmatch(r"counters? on ~", text, re.I):
         return Amount("(all-counters ?all-counters)", ability.about_ref(SELF, "counters", "$?all-counters"), True)
     if match := re.fullmatch(r"(?:creature|permanent|artifact|enchantment|land|card)s? (destroyed|sacrificed|discarded) this way", text, re.I):
@@ -296,6 +302,9 @@ def who(ability, text):
         return ability.they
     if text in ("each opponent", "each other player"):
         ability.they = Ref("?each", ["(player (id ?each&~?c))"], "player", plural=True)
+        return ability.they
+    if text == "defending player":  # rule 508.5
+        ability.they = Ref("?defending", ["(player (id ?defending&:(eq ?defending (defending-player ?self))))"], "player")
         return ability.they
     if text in ("that player", "they"):
         return ability.current(ability.they or (ability.remember("player") if "player" in ability.event else None))
@@ -395,6 +404,18 @@ def several(ability, text):
 
 # --- Unless, which is read before the rest of its sentence ---
 
+@effect(rf"(.+) unless you pay ((?:\{{[^}}]+\}})+|\d+ life) for each (.+)")
+def _unless_paid_for_each(ability, match):
+    many, cost = how_many(ability, match[3]), f"life-{match[2].split()[0]}" if match[2].endswith("life") else symbols(match[2])
+    if "X" in cost.split() or "/" in cost:
+        raise Unread(match[0])
+    name = ability.new_name()
+    ability.next_step()
+    ability.write(many.lhs, [f"(assert (todo (action offer) (player ?c) (cost (cost-times {many.expr} {cost})) (otherwise {name})",
+                             f'              (reason "Pay {match[2]} for each {match[3].replace("~", "this")}?")))'], reads=True)
+    ability.branch(name, lambda: _must_read(ability, match[1]))
+
+
 @effect(rf"(.+) unless (that player|its controller|they|you) pays? ((?:\{{[^}}]+\}})+)")
 def _unless_paid(ability, match):
     if targeted := re.fullmatch(r"counter (target .+)", match[1], re.I):
@@ -480,10 +501,10 @@ def _simple(ability, match):
                        lambda chosen: act(ability, chosen, f"(action {verb}) (object {{}})"))
         return
     if verb == "sacrifice":
-        if text != "~" and text.lower() != "it":
+        if text != "~" and not re.fullmatch(r"it|them|(?:that|those) (?:tokens?|creatures?|permanents?)", text, re.I):
             raise Unread(text)
         ref = what(ability, text)
-        if ref.kind != "permanent" or ref.plural:
+        if ref.kind != "permanent":
             raise Unread(text)
         # Only its controller can sacrifice it (rule 701.21a).
         return act(ability, Ref(ref.var, [*ref.lhs, f"(permanent (id {ref.var}) (controller ?c) (left FALSE))"]),
@@ -501,6 +522,95 @@ def _no_regeneration(ability, match):
     if last is None:
         raise Unread(match[0])
     ability.out[last] = ability.out[last].replace("(todo (action destroy)", "(todo (action destroy) (regenerate FALSE)")
+
+
+@effect(r"(.+?) explores?")
+def _explore(ability, match):
+    ref = on_battlefield(what(ability, match[1]))
+    ability.todo(ref.lhs, f"(action explore) (object {ref.var})", reads=ref.group)
+
+
+@effect(r"populate")
+def _populate(ability, match):
+    """Rule 701.32a."""
+    ability.choose(YOU, read_things("creature token you control"), 1, 1, "Create a copy of which token?",
+                   lambda chosen: ability.todo(chosen.lhs, "(action create-token) (player ?c) (count 1) (copy ?chosen)"))
+    ability.it = None
+
+
+@effect(rf"({WHO}) becomes? the monarch")
+def _become_monarch(ability, match):
+    player = who(ability, match[1])
+    if player.plural:
+        raise Unread(match[0])
+    ability.todo(player.lhs, f"(action become-monarch) (player {player.var})")
+
+
+@effect(rf"monstrosity ({NUMBER}|X)")
+def _monstrosity(ability, match):
+    """Rule 701.37a."""
+    _must_read(ability, f"if ~ isn't monstrous, put {match[1]} +1/+1 counters on ~, then ~ becomes monstrous")
+
+
+@effect(rf"bolster ({NUMBER})")
+def _bolster(ability, match):
+    """Rule 701.39a."""
+    things = read_things("creature you control")
+    things.add("(<= {toughness} (least-toughness ?c))")
+    ability.choose(YOU, things, 1, 1, "Bolster which creature?",
+                   lambda chosen: act(ability, chosen, f"(action add-counters) (object {{}}) (counters +1/+1 {number(match[1])})"))
+    ability.it = None
+
+
+@effect(r"(?:~|it) endures (\d+)")
+def _endure(ability, match):
+    """Rule 701.63a."""
+    many = match[1]
+    _offer(ability, YOU, f"put {many} +1/+1 counters on ~", "Endure",
+           f' (yes "Put {many} +1/+1 counters on this") (no "Create a {many}/{many} Spirit")', f"create a {many}/{many} white Spirit creature token")
+
+
+@long_effect(r"flip a coin\. If you (win|lose) the flip, ([^.]+)(?:\. If you (win|lose) the flip, ([^.]+))?")
+def _flip_coin(ability, match):
+    first, does, second, otherwise = match.groups()
+    if first == second:
+        raise Unread(match[0])
+    names = {word: ability.new_name() for word in (first, second) if word}
+    slots = "".join(f" ({slot} {names[word]})" for word, slot in (("win", "ability"), ("lose", "otherwise")) if word in names)
+    ability.write([], [f"(assert (todo (action flip) (player ?c){slots}))"])
+    before = ability.it
+    for word, part in ((first, does), (second, otherwise)):
+        if word:
+            ability.it = before
+            ability.branch(names[word], lambda: _must_read(ability, part))
+
+
+@effect(r"exploit a creature")
+def _exploit(ability, match):
+    """Rule 702.110a. What notices it needs to know only that this did."""
+    def give_up(chosen):
+        act(ability, chosen, "(action sacrifice) (object {})", leaves=True)
+        ability.write(["(exists (chosen))"], ["(assert (todo (action exploit) (object ?self)))"])
+    ability.choose(YOU, read_things("creature you control"), 1, 1, "Choose what to exploit.", give_up)
+    ability.it = None
+
+
+@effect(r"~ becomes (monstrous|renowned)")
+def _becomes_so(ability, match):
+    ability.todo(["(permanent (id ?self) (left FALSE))"], f"(action become) (object ?self) (tag {match[1]})")
+
+
+@effect(rf"move an? ({COUNTER}) counter from (.+?) onto (.+)")
+def _move_counter(ability, match):
+    """Nothing happens if there is none to move, or nowhere for it to go (rule 122.5)."""
+    first, second = on_battlefield(what(ability, match[2], main=False)), on_battlefield(what(ability, match[3]))
+    if first.plural or second.plural or first.var == second.var:
+        raise Unread(match[0])
+    there = f"(permanent (id {first.var}) (left FALSE) (counters $?moving&:(> (counter-count {match[1]} ?moving) 0)))"
+    here = f"(permanent (id {second.var}) (left FALSE))"
+    ability.write([*first.lhs, *second.lhs, there, here], [
+        f"(assert (todo (action add-counters) (object {first.var}) (counters {match[1]} -1)))",
+        f"(assert (todo (action add-counters) (object {second.var}) (counters {match[1]} 1)))"], reads=True)
 
 
 @effect(r"exile (.+)")
@@ -546,15 +656,17 @@ def what_card(ability, text):
     return what(ability, text)
 
 
-@effect(r"(?:return|put) (.+?) (?:to|onto) the battlefield( tapped)?(?: and(?= transformed))?( transformed)?( under (?:your|its owner's|their owners'|their owner's) control)?")
+@effect(r"(?:return|put) (.+?) (?:to|onto) the battlefield( tapped)?(?: and(?= transformed))?( transformed)?( under (?:your|its owner's|their owners'|their owner's) control)?"
+        rf"(?: with ({NUMBER}) (?:additional )?({COUNTER}) counters? on (?:it|them|each of them))?")
 def _to_battlefield(ability, match):
     some = re.fullmatch(rf"(up to )?({NUMBER}) (.+)", match[1], re.I)
+    more = f" (counters {match[6]} {number(match[5])})" if match[5] else ""
     if some and "target" not in some[3] and not match[3]:
         things, many = read_things(some[3]), number(some[2])
         if things.kind != "zone-card":
             raise Unread(match[0])
         line = "(action move) (object {}) (to battlefield)" + (" (controller ?c)" if "your control" in (match[4] or "") else "") \
-            + (" (tapped TRUE)" if match[2] else "")
+            + (" (tapped TRUE)" if match[2] else "") + more
         ability.choose(YOU, things, 0 if some[1] else many, many, "Choose what to put onto the battlefield.",
                        lambda chosen: act(ability, chosen, line, leaves=True))
         ability.it = Ref("?gone", chosen=-1)  # a later "it" would mean this, which can't be found any more
@@ -572,7 +684,7 @@ def _to_battlefield(ability, match):
     line = "(action move) (object {}) (to battlefield)"
     line += " (face 1)" if match[3] else ""
     line += " (controller ?c)" if match[4] and "your" in match[4] else ""
-    act(ability, ref, line + (" (tapped TRUE)" if match[2] else ""), leaves=there)
+    act(ability, ref, line + (" (tapped TRUE)" if match[2] else "") + more, leaves=there)
     if not ref.group:
         ability.it = returned(ref)
 
@@ -795,7 +907,8 @@ def _phase_out(ability, match):
 @effect(r"proliferate")
 def _proliferate(ability, match):
     ability.write([], ['(assert (todo (action choose) (player ?c) (count 1000) (ability proliferate)',
-                       '              (reason "Proliferate: give this another of each counter it has?")))'])
+                       '              (reason "Proliferate: give this another of each counter it has?")))',
+                       "(assert (todo (action proliferated) (player ?c)))"])
 
 
 # --- Until end of turn ---
@@ -816,7 +929,7 @@ SPAN = {"until end of turn": "(duration turn)", "this turn": "(duration turn)",
         "until your next turn": "(duration next-turn) (player ?c)"}
 SIZE = r"([+-](?:\d+|X))/([+-](?:\d+|X))"
 COLOR = "white|blue|black|red|green"
-GIVEN = rf"(?:{KEYWORD}|ward \{{\d+\}}|ward-[\w-]+|has-[\w-]+|firebending \d+|protection from (?:each color|(?:{COLOR})(?:,? and from (?:{COLOR}))*))"
+GIVEN = rf"(?:{KEYWORD}|ward \{{\d+\}}|ward-[\w-]+|has-[\w-]+|(?:firebending|toxic) \d+|protection from (?:each color|(?:{COLOR})(?:,? and from (?:{COLOR}))*))"
 KEYWORDS_LIST = rf"{GIVEN}(?:(?:, and |, | and ){GIVEN})*"
 
 
@@ -1063,6 +1176,13 @@ def _block_more(ability, match):
     _for_a_while(ability, on_battlefield(several(ability, match[1])), f"layer 6 add-keywords {blocks_more(match)}", match[4])
 
 
+@effect(r"double (?:the power of (.+)|(.+?)'s power) (until end of turn)")
+def _double_power(ability, match):
+    ref = on_battlefield(what(ability, match[1] or match[2]))
+    _for_a_while(ability, ref, "layer 7c power (max 0 ?power) toughness 0", match[3],
+                 [f"(permanent (id {ref.var}) (power ?power))"], reads=True)
+
+
 @effect(rf"(.+?) can't ({'|'.join(sorted(CANT, key=len, reverse=True))}) (this turn|until your next turn)")
 def _cant(ability, match):
     if _in_combat(ability, match[1], match[2], match[3]):
@@ -1091,6 +1211,17 @@ def _must_be_blocked(ability, match):
 def _prepared(ability, match):
     ref = on_battlefield(what(ability, match[1]))
     ability.todo(ref.lhs, f"(action {match[2].lower()[:-1]}) (object {ref.var})", reads=ref.group)
+
+
+@effect(r"gain control of (.+?) for as long as you control ~")
+def _control_while(ability, match):
+    """Ends for good once you don't (rule 611.2b)."""
+    ref, name = on_battlefield(what(ability, match[1])), ability.new_name()
+    ability.write(ref.lhs, [f"(assert (note (name {name}) (source ?self) (player ?c) (data {ref.var}) (timestamp ?t)))"], reads=ref.group)
+    mine = "(permanent (id ?self) (controller ?c) (left FALSE))"
+    ability.out.append(rule(f"{name}-lasts", [f"(logical (note (name {name}) (source ?self) (player ?c) (data ?e) (timestamp ?t))\n            {mine})"],
+                            ["(assert (effect (source ?self) (timestamp ?t) (duration source) (affects ?e) (operations layer 2 controller ?c)))"]))
+    ability.out.append(rule(f"{name}-ends", [f"?note <- (note (name {name}) (source ?self) (player ?c))", f"(not {mine})"], ["(retract ?note)"]))
 
 
 @effect(r"gain control of (.+?)( until end of turn)?")
@@ -1122,6 +1253,11 @@ def _exile_if_leaves(ability, match):
 @effect(r"(.+) at the beginning of (the|your) next (end step|upkeep)")
 def _at_next(ability, match):
     _later(ability, match[1], match[2], match[3])
+
+
+@effect(r"(.+) at end of combat")
+def _at_end_of_combat(ability, match):
+    _later(ability, match[1], "the", "end-combat")
 
 
 @effect(r"at the beginning of (the|your) next (end step|upkeep), (.+)")
@@ -1724,6 +1860,30 @@ def _dig(ability, text, many, x, wanted, least, most, to, tapped, rest, more="")
                  f"(to {'hand' if 'hand' in to else 'battlefield'}){' (tapped TRUE)' if tapped else ''} (rest {where}){more}{_reveals(text)}", reads=count.reads)
 
 
+@long_effect(r"(?:look at|reveal) the top card of your library\. If it's an? (.+?) card, (you may )?(?:reveal it and )?put it (into your hand|onto the battlefield)( tapped)?"
+             r"(?:\. Otherwise, put (?:it|that card) (into your hand|into your graveyard|on the bottom of your library))?")
+def _top_card(ability, match):
+    kind, may, to, tapped, rest = match.groups()
+    if may and rest:
+        raise Unread(match[0])  # they may leave a card that fits, which isn't what "otherwise" is about
+    where = {None: "top", "into your hand": "hand", "into your graveyard": "graveyard", "on the bottom of your library": "bottom"}[rest]
+    ability.todo([], f"(action dig) (player ?c) (count 1) {_library_card(kind)} (least {0 if may else 1}) (most 1) "
+                 f"(to {'hand' if 'hand' in to else 'battlefield'}){' (tapped TRUE)' if tapped else ''} (rest {where}){_reveals(match[0])}")
+    ability.it = None
+
+
+@long_effect(rf"({WHO}) reveals (?:their|your) hand\. You (may )?choose an? (?:(.+?) )?card from it\. "
+             r"(?:That player discards that card|(Exile) that card)")
+def _pick_from_hand(ability, match):
+    player = who(ability, match[1])
+    kind = re.sub(r"(non\w+), (?=non)", r"\1 ", match[3] or "")
+    if player.plural:
+        raise Unread(match[0])
+    ability.todo(player.lhs, f"(action take-from-hand) (player ?c) (whose {player.var}) {_library_card(kind)} (least {0 if match[2] else 1}) "
+                 f"(to {'exile' if match[4] else 'graveyard'})")
+    ability.it = None
+
+
 @long_effect(LOOK + rf"\. (You may )?put (up to )?({NUMBER}) of (?:them|those cards) (into your hand|onto the battlefield)( tapped)?" + REST)
 def _look_and_take(ability, match):
     many, x, may, few, most, to, tapped, rest = match.groups()
@@ -1759,10 +1919,10 @@ def _exile_library(ability, match):
     ability.it = None
 
 
-@effect(rf"({WHO}) shuffles? (?:your|their) hand into (?:your|their) library|shuffle your hand into your library")
+@effect(rf"(?:({WHO}) )?shuffles? (?:your|their) (hand|graveyard) into (?:your|their) library")
 def _shuffle_hand_in(ability, match):
     player = who(ability, match[1] or "you")
-    ability.todo(player.lhs, f"(action shuffle) (player {player.var}) (from hand)")
+    ability.todo(player.lhs, f"(action shuffle) (player {player.var}) (from {match[2].lower()})")
     ability.it = None
 
 
@@ -1861,11 +2021,18 @@ def _shuffle(ability, match):
 
 # --- Tokens ---
 
-@effect(rf"(?:({WHO}) )?creates? ({N}|that many) (tapped )?(Treasure|Clue|Food|Mutagen) tokens?(?: for each (.+)|, where X is (.+))?")
+@effect(rf"(?:({WHO}) )?creates? ({N}|that many) (tapped )?(Treasure|Clue|Food|Mutagen|Blood|Map) tokens?(?: for each (.+)|, where X is (.+))?")
 def _named_token(ability, match):
     value = _worth(ability, match[2], match[4 + 1], match[6])
     kind = match[4].capitalize()
     _create(ability, match[1], value, f'(name "{kind}") (types Artifact) (subtypes {kind})', match[3])
+
+
+@effect(r"create (?:your choice of )?an? (.+?) token or an? (.+?) token")
+def _one_token_or_another(ability, match):
+    first, second = match.groups()
+    _offer(ability, YOU, f"create a {first} token", "Which token?", f' (yes "{first}") (no "{second}")', f"create a {second} token")
+    ability.it = None
 
 
 @effect(rf"(?:for each (.+?), )?create an? ({'|'.join(ROLES)}) Role token attached to (.+)")
@@ -2228,6 +2395,13 @@ def _you_may(ability, match):
     _offer(ability, YOU, match[1], f"{match[1]}?")
 
 
+@effect(r"you may ([^.]+)\. If you don't, ([^.]+)")
+def _you_may_or_else(ability, match):
+    if re.match(r"(?:pay|cast|play|choose|reveal|look)\b", match[1], re.I):
+        raise Unread(match[0])
+    _offer(ability, YOU, match[1], f"{match[1]}?", otherwise=match[2])
+
+
 @effect(rf"((?:{WHO}) may .+?) if (its power is .+)")
 def _may_if(ability, match):
     _must_read(ability, f"if {match[2]}, {match[1]}")
@@ -2239,6 +2413,12 @@ def _may_have(ability, match):
     if player.plural:
         raise Unread(match[0])
     _offer(ability, player, match[2], f"Have this happen: {match[2]}?", otherwise=match[3])
+
+
+@effect(r"(each (?:other )?(?:player|opponent)) may ((?:draw|gain|lose) .+)")
+def _each_may(ability, match):
+    """Nothing here depends on what the players before them chose."""
+    _offer(ability, who(ability, match[1]), f"that player {match[2]}", f"{match[2]}?")
 
 
 @effect(rf"({WHO}) may (.+)")
@@ -2444,12 +2624,13 @@ def _happened(what, player="?c"):
 
 HISTORY = {  # what a condition about this turn asks for, as in 2-shared.clp, and of which player
     r"you gained life this turn": ("gain-life", "?c"), r"you lost life this turn": ("lose-life", "?c"),
+    r"an opponent was dealt damage this turn": ("damage", "~?c"), r"~ attacked this turn": ("attacked", "?self"),
     r"an opponent lost life this turn": ("lose-life", "~?c"), r"an opponent was dealt combat damage this turn": ("combat-damage", "~?c"),
     r"you attacked(?: with a creature)? this turn": ("attack", "?c"), r"a creature died this turn": ("died", "?"),
     r"a creature died under your control this turn": ("died", "?c"),
     r"a permanent (?:you controlled left the battlefield|left the battlefield under your control) this turn": ("left", "?c"),
     r"you sacrificed a permanent this turn": ("sacrificed", "?c"), r"you've scried or surveilled this turn": ("scry|surveil", "?c"),
-    r"you've drawn two or more cards this turn": ("draw-2", "?c"), r"you've cast a spell this turn": ("cast", "?c")}
+    r"you(?:'ve drawn| drew) two or more cards this turn": ("draw-2", "?c"), r"you've cast a spell this turn": ("cast", "?c")}
 
 
 MAX_SPEED = "(player (id ?c) (speed 4))"  # rule 702.178a
@@ -2493,8 +2674,34 @@ def _condition(ability, text, lasting):
     if re.fullmatch(r"(?:that creature|it) dies this way", text, re.I) and ability is not None:
         ability.waiting = True
         return [f"(exists (did (action move) (was {on_battlefield(pronoun(ability)).var}) (from battlefield) (to graveyard)))"]
+    if match := re.fullmatch(r"(?:~|it) (is|isn't) (monstrous|renowned)", text, re.I):
+        found = f"(exists (note (name become) (data ?self {match[2].lower()})))"
+        return [found if match[1] == "is" else f"(not {found})"]
+    if re.fullmatch(r"you have the city's blessing", text, re.I):
+        return ["(exists (note (name citys-blessing) (data ?c)))"]
+    if re.fullmatch(r"you (?:didn't|haven't) cast a spell this turn", text, re.I):
+        return ["(player (id ?c) (spells 0))"]
+    if match := re.fullmatch(rf"you(?:'ve)? cast ({NUMBER}) or more spells this turn", text, re.I):
+        return [f"(player (id ?c) (spells ?spells&:(>= ?spells {number(match[1])})))"]
+    if re.fullmatch(r"you've cast another spell this turn", text, re.I):  # besides the one that asks
+        return ["(player (id ?c) (spells ?spells&:(>= ?spells 2)))"]
+    if (match := re.fullmatch(r"an opponent controls more (.+) than you(?: do)?", text, re.I)) and not lasting:
+        theirs, mine = read_things(match[1]), read_things(f"{match[1]} you control")
+        theirs.add("(eq {controller} ?rich)")
+        return [f"(exists (player (id ?rich&~?c)) (test (> {theirs.count()} {mine.count()})))"]
+    if match := re.fullmatch(r"an opponent has more (life|cards in hand) than you(?: do)?", text, re.I):
+        slot = "life" if match[1].lower() == "life" else "hand"
+        return [f"(player (id ?c) ({slot} ?have))", f"(exists (player (id ~?c) ({slot} ?more&:(> ?more ?have))))"]
+    if re.fullmatch(r"you control the creature with the greatest power(?: or tied for the greatest power)?|"
+                    r"you control a creature with the greatest power among creatures on the battlefield", text, re.I):
+        return ["(exists (permanent (controller ?c) (types $? Creature $?) (left FALSE) (power ?greatest))",
+                "        (not (permanent (types $? Creature $?) (left FALSE) (power ?more&:(> ?more ?greatest)))))"]
     if re.fullmatch(r"you have max speed", text, re.I):
         return [MAX_SPEED]
+    if re.fullmatch(r"you're the monarch", text, re.I):
+        return ["(player (id ?c) (monarch TRUE))"]
+    if re.fullmatch(r"an opponent is the monarch", text, re.I):
+        return ["(exists (player (id ~?c) (monarch TRUE)))"]
     if re.fullmatch(r"you have the initiative", text, re.I):
         return ["(player (id ?c) (initiative TRUE))"]
     if re.fullmatch(r"you've completed a dungeon", text, re.I):

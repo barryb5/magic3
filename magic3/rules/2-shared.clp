@@ -4,6 +4,12 @@
    (bind ?at (member$ ?name ?counters))
    (if ?at then (nth$ (+ ?at 1) ?counters) else 0))
 
+; Whether one of these is among those found. Nothing wanted means that anything will do.
+(deffunction any-of (?wanted ?found)
+   (if (= (length$ ?wanted) 0) then (return TRUE))
+   (progn$ (?one ?wanted) (if (member$ ?one ?found) then (return TRUE)))
+   FALSE)
+
 ; "GGG" for (mana-times G 3)
 (deffunction mana-times (?mana ?times)
    (bind ?all "")
@@ -14,6 +20,16 @@
 (deffunction mana-list (?mana ?times)
    (bind ?all (create$))
    (loop-for-count ?times do (bind ?all (create$ ?all ?mana)))
+   ?all)
+
+; 3 W W W for (cost-times 3 1 W): a cost paid this many times
+(deffunction cost-times (?times $?cost)
+   (bind ?all (create$))
+   (progn$ (?symbol ?cost)
+      (if (integerp ?symbol) then (bind ?all (create$ ?all (* ?times ?symbol)))
+       else (if (eq (str-index "life-" ?symbol) 1)
+             then (bind ?all (create$ ?all (sym-cat life- (* ?times (string-to-field (sub-string 6 (str-length ?symbol) ?symbol))))))
+             else (bind ?all (create$ ?all (mana-list ?symbol ?times))))))
    ?all)
 
 ; How many counters of every kind
@@ -91,6 +107,18 @@
    (bind ?found nil)
    (do-for-fact ((?f permanent stack-item)) (eq ?f:id ?source) (bind ?found ?f:controller))
    ?found)
+
+; Its power, or as it last was if it has left
+(deffunction power-of (?id)
+   (do-for-fact ((?f permanent)) (eq ?f:id ?id) (return ?f:power))
+   0)
+
+; The least toughness among creatures this player controls, for bolster
+(deffunction least-toughness (?player)
+   (bind ?least 1000000)
+   (do-for-all-facts ((?f permanent)) (and (eq ?f:controller ?player) (eq ?f:left FALSE) (member$ Creature ?f:types))
+      (bind ?least (min ?least ?f:toughness)))
+   ?least)
 
 (deffunction is-creature (?id)
    (any-factp ((?f permanent)) (and (eq ?f:id ?id) (member$ Creature ?f:types))))
@@ -370,6 +398,43 @@
    =>
    (assert (todo (action gain-life) (player ?c) (amount 3))))
 
+(defrule blood
+   (choosing (player ?c))
+   (permanent (id ?p) (card blood) (controller ?c) (tapped FALSE))
+   =>
+   (assert (action (action activate) (player ?c) (object ?p) (card blood) (ability blood) (cost 1) (tap TRUE) (sacrifice TRUE)
+                   (pay-with blood-price))))
+
+(deffacts blood-price
+   (object-cost (ability blood-price) (does discard) (from hand)))
+
+(defrule blood-resolve
+   (resolving (ability blood) (controller ?c))
+   =>
+   (assert (todo (action draw) (player ?c) (count 1))))
+
+(defrule map
+   (choosing (player ?c))
+   (permanent (id ?p) (card map) (controller ?c) (tapped FALSE))
+   =>
+   (assert (action (action activate) (player ?c) (object ?p) (card map) (ability map) (cost 1) (tap TRUE) (sacrifice TRUE)
+                   (speed sorcery))))
+
+(deffacts map-target
+   (needs-target (ability map) (slot 1) (min 1) (max 1)))
+
+(defrule map-choices
+   (picking (id ?id) (ability map) (controller ?c))
+   (permanent (id ?p) (controller ?c) (types $? Creature $?))
+   =>
+   (assert (may-pick (for ?id) (slot 1) (object ?p))))
+
+(defrule map-resolve
+   (resolving (ability map))
+   (target (slot 1) (object ?p&~nil))
+   =>
+   (assert (todo (action explore) (object ?p))))
+
 (defrule mutagen
    (choosing (player ?c))
    (permanent (id ?p) (card mutagen) (controller ?c) (tapped FALSE))
@@ -612,10 +677,53 @@
    =>
    (this-turn sacrificed ?p))
 
+(defrule this-turn-damage
+   (happened (action damage) (player ?p&~nil))
+   =>
+   (this-turn damage ?p))
+
+(defrule this-turn-attacked-with
+   (happened (action attack) (object ?e))
+   =>
+   (this-turn attacked ?e))
+
 (defrule this-turn-combat-damage
    (happened (action damage) (combat TRUE) (player ?p&~nil))
    =>
    (this-turn combat-damage ?p))
+
+; --- The monarch. Its abilities have no source, and belong to whoever was the monarch as they triggered (rule 724.2). ---
+
+(defrule monarch-draws
+   (happened (id ?event) (action begin-step) (step end) (player ?c))
+   (player (id ?c) (monarch TRUE))
+   =>
+   (assert (trigger-pending (ability monarch-draws) (controller ?c) (event ?event))))
+
+(defrule monarch-draws-resolve
+   (resolving (ability monarch-draws) (controller ?c))
+   =>
+   (assert (todo (action draw) (player ?c) (count 1))))
+
+(defrule monarch-falls
+   (happened (id ?event) (action damage) (combat TRUE) (player ?c) (source ?attacker))
+   (player (id ?c) (monarch TRUE))
+   (permanent (id ?attacker) (controller ?by) (types $? Creature $?))
+   =>
+   (assert (trigger-pending (ability monarch-falls) (controller ?c) (event ?event) (about ?by))))
+
+(defrule monarch-falls-resolve
+   (resolving (ability monarch-falls) (about ?by))
+   =>
+   (assert (todo (action become-monarch) (player ?by))))
+
+; --- What stays true of something ---
+
+; (note (name become) (data ?permanent monstrous)), or renowned, for as long as it is on the battlefield
+(defrule become
+   (happened (action become) (object ?p) (tag ?what))
+   =>
+   (assert (note (name become) (data ?p ?what))))
 
 ; --- Counters with a rule of their own ---
 

@@ -254,6 +254,7 @@ class State:
         self.resolved = Counter()  # (source, ability) -> times it has resolved this turn
         self.time = None  # "day" or "night", or None until something makes it one of them (rule 732.1)
         self.initiative = None  # the player who has it (rule 727)
+        self.monarch = None  # the player who is it (rule 724)
         self.worlds = {}  # world permanents, by ID -> when they became one, which is the same time for those that did together
         self.cast_last_turn = None  # how many spells the player whose turn it was cast in the last turn
         self.step = "setup"

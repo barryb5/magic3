@@ -28,7 +28,7 @@ SHOWN = {
     "phase-in": ("object",), "prepare": ("object",), "unprepare": ("object",), "rebound": ("player", "object"),
     "lock": ("player", "object"), "unlock": ("player", "object"), "fully-unlock": ("player", "object"),
     "choose-protector": ("player", "object"), "assign-sector": ("object",), "enter-room": ("player", "object", "nth"),
-    "complete-dungeon": ("player",), "take-initiative": ("player",),
+    "complete-dungeon": ("player",), "take-initiative": ("player",), "become-monarch": ("player",), "flip": ("player", "tag"), "explore": ("player", "object"),
     "lose-game": ("player", "reason"), "win-game": ("player",), "draw-game": ("reason",),
 }
 FOR_OPTIONS = {"action": str, "object": int, "player": int}  # what an option may say besides its label
@@ -132,7 +132,7 @@ class Views:
         name = {"name": event["names"].get("object")}
         if event["open"]:
             told["object"] = told["object"] or name
-        if "from" in details:
+        if "from" in details and "to" in details:  # a spell also says where it was cast from, and day what it was before
             origin, to = told["from"], told["to"] = details["from"], details["to"]
             known = origin in OPEN or origin == "hand" and details["player"] == player \
                 or origin == "exile" and details["was"] in self.exiled and self.may_see(player, self.exiled[details["was"]][0])
@@ -154,7 +154,7 @@ class Views:
         def cards(zone, owner=None):
             return [self._card(player, state.objects[id]) for id in state.zone(zone, owner)]
         return {
-            "you": player, "turn": state.turn, "step": state.step, "active": state.active, "time": state.time, "initiative": state.initiative,
+            "you": player, "turn": state.turn, "step": state.step, "active": state.active, "time": state.time, "initiative": state.initiative, "monarch": state.monarch,
             "players": [{
                 "id": p.id, "lost": p.lost, "life": p.life, "poison": p.poison, "experience": p.experience, "rad": p.rad, "speed": p.speed,
                 "hand": len(state.zone("hand", p.id)), "library": len(state.library(p.id)), "mana": list(p.pool),

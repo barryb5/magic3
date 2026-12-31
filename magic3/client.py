@@ -36,6 +36,7 @@ PLAIN = {  # what is said of an event: "{who}" is its player, and a verb after i
     "unprepare": "{object} is no longer prepared.", "rebound": "{object} will be cast again.", "lock": "A door of {object} is locked.",
     "unlock": "A door of {object} is unlocked.", "choose-protector": "{who} protect{s} {object}.", "enter-room": "{who} enter{s} room {nth} of {card}.",
     "complete-dungeon": "{who} complete{s} a dungeon.", "take-initiative": "{who} take{s} the initiative.",
+    "become-monarch": "{who} become{s} the monarch.", "flip": "{who} {tag} the coin flip.", "explore": "{object} explores.",
     "lose-game": "{who} lose{s} the game ({reason}).", "win-game": "{who} win{s} the game.", "draw-game": "The game is a draw ({reason}).",
 }
 

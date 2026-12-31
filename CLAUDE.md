@@ -34,6 +34,7 @@ Rule text shows only if you have saved the Comprehensive Rules as `reference/com
 | `magic3/rules/dungeons/*.clp` | The dungeon cards and the initiative. Loaded only for decks that venture |
 | `magic3/rules/cards/*.clp` | Hand-written rules, one file per card face, for cards the parser can't read. They win over the parser |
 | `magic3/parser/card.py`, `effects.py` | Oracle text to CLIPS: a card's lines and abilities; what an effect does |
+| `magic3/parser/meanings.py` | Keywords that stand for a sentence the parser can read, such as persist |
 | `magic3/parser/things.py`, `costs.py`, `words.py`, `ability.py` | Noun phrases; costs; known words; writing the rules out |
 | `magic3/bot/roles.py`, `player.py` | What a card is for, from its text; how every bot attacks, blocks, reacts and chooses |
 | `magic3/bot/styles.py` | The four playstyles: aggro, control, value and big-spells. A deck's file names its own as `playstyle` |

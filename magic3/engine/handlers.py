@@ -61,9 +61,10 @@ def move(game, line):
     if line["to"] == "graveyard" and origin == "hand":
         new.discarded = game.state.turn
     game.happened("enter-battlefield" if line["to"] == "battlefield" else "move", object=new.id, was=obj.id,
-                  card=new.key, player=obj.card.owner, **{"from": origin, "to": line["to"]})
+                  card=new.key, player=obj.card.owner, **{"from": origin, "to": line["to"]},
+                  **({"types": obj.printed["types"]} if origin in ("graveyard", "library", "hand") or line["to"] == "graveyard" else {}))
     if line["to"] == "battlefield" and line.get("counters"):
-        game.happened("add-counters", object=new.id, counters=dict(line["counters"]))  # rule 122.6
+        game.happened("add-counters", object=new.id, counters=dict(line["counters"]), by=line.get("controller", obj.card.owner))  # rule 122.6
         _reach_chapters(game, new, 0)
     if new.doors:
         _report_unlocked(game, new, new.doors, new.controller)
@@ -186,6 +187,20 @@ def sacrifice(game, line):
         return [{"action": "move", "object": line["object"], "to": "graveyard"}]
 
 
+def exploit(game, line):
+    """Says that this has exploited a creature, which is sacrificed by a line of its own (rule 702.110b)."""
+    game.happened("exploit", object=line["object"])
+
+
+def become(game, line):
+    """Says that this is now `tag`: monstrous or renowned. Rules keep a note of it."""
+    game.happened("become", object=line["object"], tag=line["tag"])
+
+
+def proliferated(game, line):
+    game.happened("proliferate", player=line["player"])
+
+
 def draw(game, line):
     # Cards are drawn one at a time (rule 121.2), so each draw can be replaced or noticed on its own.
     for _ in range(line["count"]):
@@ -267,7 +282,12 @@ def damage(game, line):
     if "player" in line:
         if line.get("combat") and source and source.card.commander:
             game.state.players[line["player"]].commander_damage[source.card.id] += line["amount"]
-        follow = [{"action": "lose-life", "player": line["player"], "amount": line["amount"]}]
+        poison = line["amount"] * ("infect" in keywords)  # rule 120.3b
+        follow = [] if poison else [{"action": "lose-life", "player": line["player"], "amount": line["amount"]}]
+        if line.get("combat"):
+            poison += sum(int(word[6:]) for word in keywords if word.startswith("toxic-"))  # rule 120.3g
+        if poison:
+            follow.append({"action": "add-poison", "player": line["player"], "amount": poison})
     else:
         obj = game.state.objects.get(line["object"])
         if obj is None or obj.zone != "battlefield":
@@ -275,14 +295,17 @@ def damage(game, line):
         types, follow = game.look(obj)["types"], []
         event["excess"] = _excess(game, obj, line["amount"], "deathtouch" in keywords)
         if "Creature" in types:
-            obj.damage += line["amount"]
+            if {"infect", "wither"} & set(keywords):  # rule 120.3d
+                follow.append({"action": "add-counters", "object": obj.id, "counters": {"-1/-1": line["amount"]}})
+            else:
+                obj.damage += line["amount"]
             obj.deathtouched = obj.deathtouched or "deathtouch" in keywords
         for kind, name in (("Planeswalker", "loyalty"), ("Battle", "defense")):  # rules 120.3c and 120.3h
             if kind in types:
                 follow.append({"action": "add-counters", "object": obj.id, "counters": {name: -line["amount"]}})
     if "lifelink" in keywords:
         follow.append({"action": "gain-life", "player": seen["controller"], "amount": line["amount"]})
-    game.happened("damage", source=line["source"], amount=line["amount"], combat=line.get("combat", False), **event)
+    game.happened("damage", source=line["source"], amount=line["amount"], combat=line.get("combat", False), by=seen.get("controller"), **event)
     return follow
 
 
@@ -304,7 +327,7 @@ def add_counters(game, line):
         if any(changes.values()):
             before = obj.counters["lore"]
             obj.counters.update(changes)
-            game.happened("add-counters", object=obj.id, counters=changes)
+            game.happened("add-counters", object=obj.id, counters=changes, by=game.resolving.get("controller", obj.controller))
             _reach_chapters(game, obj, before)
 
 
@@ -389,6 +412,8 @@ def lose_game(game, line):
     lines = [{"action": "move", "object": obj.id, "to": "exile"} for obj in controlled if obj.id in state.objects]
     if state.initiative == loser and (left := state.turn_order()):  # rule 727.4
         lines.append({"action": "take-initiative", "player": left[0]})
+    if state.monarch == loser and (left := state.turn_order()):  # rule 724.4
+        lines.append({"action": "become-monarch", "player": left[0]})
     return lines
 
 
@@ -463,6 +488,12 @@ def complete_dungeon(game, line):
         completed = game.state.players[line["player"]].completed
         completed += [dungeon.key] * (dungeon.key not in completed)
         game.happened("complete-dungeon", player=line["player"], card=dungeon.key)
+
+
+def become_monarch(game, line):
+    if not game.state.players[line["player"]].lost:
+        game.state.monarch = line["player"]
+        game.happened("become-monarch", player=line["player"])
 
 
 def take_initiative(game, line):
@@ -699,9 +730,9 @@ def take_top(game, line):
 
 
 def shuffle(game, line):
-    """With `from` hand, that player's hand goes into the library first."""
-    if line.get("from") == "hand":
-        yield from game.carry_out([{"action": "move", "object": id, "to": "library"} for id in game.state.zone("hand", line["player"])])
+    """With `from` hand or graveyard, that goes into the library first."""
+    if "from" in line:
+        yield from game.carry_out([{"action": "move", "object": id, "to": "library"} for id in game.state.zone(line["from"], line["player"])])
     game.random.shuffle(game.state.library(line["player"]))
     game.happened("shuffle", player=line["player"])
 
@@ -721,6 +752,7 @@ def search(game, line):
     owner = line.get("whose", player)
     if state.players[player].lost:
         return
+    game.happened("search", player=player)
     buried, library = [], True
     if line.get("from") == "either" and (buried := [id for id in state.zone("graveyard", player) if _fits(game, id, line)]):
         library = (yield from game.ask(player, "search", "Search where?", [
@@ -757,7 +789,7 @@ def search(game, line):
 
 def dig(game, line):
     """Looks at the top `count` cards. The player may put up to `most` of them (one, if not given) with these `types`, and a
-    mana value of at most `amount`, into `to`, and must take `least`. The rest go to `rest`: the graveyard, the bottom of the
+    mana value of at most `amount`, into `to`, and must take `least`. The rest go to `rest`: the graveyard, the hand, the bottom of the
     library in a random order, or the top or bottom in the order the player picks, as "top" or "bottom-ordered". With
     `counters`, those taken enter with them. With `one-each`, no more than one is taken for each of the types. With `ability`,
     they are exiled face down, which only this player sees, and that step follows with them as the cards chosen.
@@ -797,8 +829,8 @@ def dig(game, line):
         yield from then(game, line, chosen=[{"object": id} for id in hidden])
     library = state.library(owner)
     seen = [id for id in seen if id in library and id not in taken]
-    if line["rest"] == "graveyard":
-        return [{"action": "move", "object": id, "to": "graveyard"} for id in seen]
+    if line["rest"] in ("graveyard", "hand"):
+        return [{"action": "move", "object": id, "to": line["rest"]} for id in seen]
     if line["rest"] == "bottom":
         game.random.shuffle(seen)
     elif len(seen) > 1:
@@ -870,6 +902,8 @@ def to_library(game, line):
 
 def mill(game, line):
     """Puts the top `count` cards into the graveyard."""
+    if line["count"] > 0 and game.state.library(line["player"]):
+        game.happened("mill", player=line["player"])
     return [{"action": "move", "object": id, "to": "graveyard"} for id in game.state.library(line["player"])[::-1][:line["count"]]]
 
 
@@ -884,6 +918,47 @@ def discard(game, line):
         left.remove(pick["object"])
         chosen.append(pick["object"])
     return [{"action": "move", "object": id, "to": "graveyard"} for id in chosen]
+
+
+def explore(game, line):
+    """Reveals the top card of the library of whoever controls this, or last did. A land goes to their hand. Otherwise this gets a
+    +1/+1 counter, and the card may go to the graveyard (rule 701.44a)."""
+    state, obj = game.state, game.state.objects.get(line["object"])
+    here = obj is not None and obj.zone == "battlefield"
+    player = (game.look(obj) if here else state.last_known[line["object"]])["controller"]
+    found = state.library(player)[-1:]
+    _reveal(game, player, found)
+    if found and "Land" in state.objects[found[0]].printed["types"]:
+        yield from game.carry_out([{"action": "move", "object": found[0], "to": "hand"}])
+    else:
+        if here:
+            yield from game.carry_out([{"action": "add-counters", "object": obj.id, "counters": {"+1/+1": 1}}])
+        if found and (yield from game.ask(player, "explore", f"Explore: {game.name(found[0])}", [
+                ("Leave it on top", {}), ("Put it into your Graveyard", {"object": found[0]})])):
+            yield from game.carry_out([{"action": "move", "object": found[0], "to": "graveyard"}])
+    game.happened("explore", object=line["object"], player=player)
+
+
+def flip(game, line):
+    """A coin. Runs `ability` if the player wins the flip and `otherwise` if they lose it (rule 705.2)."""
+    won = game.random.random() < 0.5
+    game.happened("flip", player=line["player"], tag="wins" if won else "loses")
+    if next_step := line.get("ability" if won else "otherwise"):
+        yield from then(game, {"ability": next_step})
+
+
+def take_from_hand(game, line):
+    """The hand of the player `whose` is revealed, and `player` picks a card in it with these `types` and so on, which goes to `to`.
+    They needn't if `least` is 0."""
+    hand = game.state.zone("hand", line["whose"])
+    _reveal(game, line["whose"], hand)
+    options = [(game.name(id), {"object": id}) for id in hand if _fits(game, id, line)]
+    if options:
+        if not line.get("least", 1):
+            options.append(("None of them", {}))
+        pick = yield from game.ask(line["player"], "take-from-hand", "Choose a card.", options)
+        if pick:
+            return [{"action": "move", "object": pick["object"], "to": line["to"]}]
 
 
 def exile_top(game, line):
@@ -1207,7 +1282,7 @@ def end_the_turn(game, line):
 
 
 HANDLERS = {fn.__name__.replace("_", "-"): fn for fn in (
-    move, unlock, lock_or_unlock, attach, unattach, prepare, unprepare, destroy, sacrifice, draw, draw_card, tap, untap, add_mana, add_mana_of, gain_life, lose_life, damage, add_counters,
-    choose_protector, keep_one_legend, offer_command_zone, end_turn, lose_game, win_game, draw_game, add_poison, add_experience, add_rad, remove_counters, choose_type, reveal_until, gain_speed, venture, complete_dungeon, take_initiative, assign_sectors, regenerate, counter, copy, new_targets, cast, cast_copy, then, choose, choose_color, choose_sector,
-    offer, offer_each, take_top, shuffle, search, dig, scry, surveil, to_library, mill, discard, exile_top, create_token, cease, phase_out, phase_in, dig_until, become_day, become_night, become_copy, change_text, transform, turn_face_up, turn_face_down, manifest, manifest_dread, level_up, extra_turn, skip, extra_phase, extra_step,
+    move, unlock, lock_or_unlock, attach, unattach, prepare, unprepare, destroy, sacrifice, exploit, become, proliferated, draw, draw_card, tap, untap, add_mana, add_mana_of, gain_life, lose_life, damage, add_counters,
+    choose_protector, keep_one_legend, offer_command_zone, end_turn, lose_game, win_game, draw_game, add_poison, add_experience, add_rad, remove_counters, choose_type, reveal_until, gain_speed, venture, complete_dungeon, take_initiative, become_monarch, assign_sectors, regenerate, counter, copy, new_targets, cast, cast_copy, then, choose, choose_color, choose_sector,
+    offer, offer_each, take_top, shuffle, search, dig, scry, surveil, to_library, mill, discard, explore, flip, take_from_hand, exile_top, create_token, cease, phase_out, phase_in, dig_until, become_day, become_night, become_copy, change_text, transform, turn_face_up, turn_face_down, manifest, manifest_dread, level_up, extra_turn, skip, extra_phase, extra_step,
     end_the_turn)}

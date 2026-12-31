@@ -29,7 +29,7 @@ STATED = ["needs-target", "modes", "mode", "cast-option", "hand-ability", "loyal
           "foretell", "cast-cost", "object-cost", "enchant", "enters-choosing", "enters-as-copy",
           "graveyard-cast", "enters-prepared", "reconfigure", "chapter", "read-ahead", "counter-limit", "dungeon", "room", "strive", "turn-up", "turns-up-with"]  # fixed facts the engine reads
 # What sets rules going. These are sent last, so that a rule that counts something sees the whole picture.
-PROMPTS = {"choosing", "entering", "happened", "picking", "resolving"}
+PROMPTS = {"choosing", "entering", "burying", "happened", "picking", "resolving"}
 TEXT_SLOTS = {"name", "reason", "text"}
 SYMBOL = clips.Symbol
 

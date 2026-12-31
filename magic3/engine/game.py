@@ -373,7 +373,10 @@ class Game:
             if chosen and (yield from self._pays_to_avoid(line, chosen)):
                 chosen = None
             considered = line.get("considered", []) + [p["key"] for p in used]
-            if chosen and chosen.get("riot"):  # rule 702.136a
+            if chosen and chosen.get("riot") == "unleash":  # rule 702.98a
+                chosen = (yield from self.ask(self._affected_player(line), "as-enters", "Unleash it?", [
+                    ("With a +1/+1 counter", {**chosen, "counters": {"+1/+1": 1}}), ("Pass, without one", chosen)]))
+            elif chosen and chosen.get("riot"):  # rule 702.136a
                 chosen = (yield from self.ask(self._affected_player(line), "as-enters", f"How does {self.name(line['object']) if 'object' in line else 'the token'} enter?", [
                     ("With a +1/+1 counter", {**chosen, "counters": {"+1/+1": 1}}), ("With haste", {**chosen, "changes": {"haste": True}})]))
             changes = dict(chosen["changes"]) if chosen else {}
@@ -554,7 +557,7 @@ class Game:
         for p in state.players:
             if not p.lost:
                 wanted["player", p.id] = {"id": p.id, "life": p.life, "poison": p.poison, "experience": p.experience, "rad": p.rad,
-                                          "speed": p.speed, "completed": list(p.completed), "initiative": state.initiative == p.id,
+                                          "speed": p.speed, "completed": list(p.completed), "initiative": state.initiative == p.id, "monarch": state.monarch == p.id,
                                           "hand": len(state.zone("hand", p.id)),
                                           "library": len(state.library(p.id)), "identity": p.identity,
                                           "spells": p.spells, "devotion": devotion[p.id]}
@@ -578,6 +581,8 @@ class Game:
                 wanted["zone-card", id] = _card_picture(obj := state.objects[id], state.turn, self.kinds_of(obj, obj.printed))
         for line in board.facts("todo"):
             obj = state.objects.get(line.get("object"))
+            if line["action"] == "move" and line["to"] == "graveyard" and obj and obj.card:
+                wanted["burying", line.id] = {"line": line.id, "object": obj.id, "owner": obj.card.owner, "token": obj.card.token}
             if line["action"] == "move" and line["to"] == "battlefield" and obj:
                 controller = line.get("controller")
                 wanted["entering", line.id] = {
@@ -702,6 +707,8 @@ class Game:
                 continue
             if step == "draw" and state.turn == 1 and len(state.players) == 2:
                 continue  # rule 103.8a
+            if step == "draw" and "skip-draw" in self._allowances(state.active):
+                continue
             state.step, tag = str(step), getattr(step, "tag", None)
             state.ending = state.ending and step != "cleanup"
             state.begun[step] += 1
@@ -1144,7 +1151,7 @@ class Game:
                 if way["name"] == "mayhem" and obj.discarded != self.state.turn:
                     continue  # rule 702.187b
                 offer = {"player": player, "object": obj.id, "card": obj.key, "face": obj.face, "from": "graveyard",
-                         "exile": way["name"] != "mayhem"}
+                         "exile": way["name"] not in ("mayhem", "retrace", "escape")}
                 self._offer_cast(offer, way.get("cost", []) + [s for cost in must for s in cost.get("cost", [])],
                                  [name for cost in (way, *must) for name in cost.get("pay-with") or []], paid=way["name"])
 
@@ -1258,6 +1265,8 @@ class Game:
         self.state.players[action["player"]].lands_played += 1
         yield from self.carry_out([{"action": "move", "object": action["object"], "to": "battlefield",
                                     "controller": action["player"], "face": action["face"]}])
+        self.happened("play-land", player=action["player"], object=self.state.became.get(action["object"]))
+        self._react()
 
     def _activate(self, action):
         """The ability goes on the stack before its cost is paid (rule 602.2)."""
@@ -1316,7 +1325,7 @@ class Game:
         for obj in self.state.permanents():
             if obj.prepared == old.id:
                 obj.prepared = None
-        self.happened("cast", player=player, object=spell.id, card=spell.key, source=action.get("permit"))
+        self.happened("cast", player=player, object=spell.id, card=spell.key, source=action.get("permit"), **{"from": old.zone})
         for _, ability, source in riders:
             self.happened("spend-mana", player=player, object=spell.id, ability=ability, source=source,
                           shares=self._shares_type_with_commander(player, spell),

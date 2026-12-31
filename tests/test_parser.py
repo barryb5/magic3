@@ -446,7 +446,7 @@ class StrictTest(unittest.TestCase):
         self.assertTrue(parse_face(CARDS["coat-of-arms"], 0).problems)
 
     def test_keywords_the_engine_lacks(self):
-        self.assertEqual(self.problems("Annihilator 2", keywords=["Annihilator"]), ["Annihilator 2"])
+        self.assertEqual(self.problems("Champion a creature", keywords=["Champion"]), ["Champion a creature"])
 
     def test_a_keyword_the_card_data_does_not_list(self):
         self.assertTrue(self.problems("Flying"))

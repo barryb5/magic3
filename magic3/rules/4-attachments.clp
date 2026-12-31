@@ -2,11 +2,6 @@
 
 ; --- What they can be attached to. Asked for the targets of an Aura spell, and with ability attach at any other time. ---
 
-(deffunction any-of (?wanted ?found)
-   (if (= (length$ ?wanted) 0) then (return TRUE))
-   (progn$ (?one ?wanted) (if (member$ ?one ?found) then (return TRUE)))
-   FALSE)
-
 (deffunction right-player (?wanted ?controller ?player)
    (or (eq ?wanted nil) (eq ?wanted (if (eq ?controller ?player) then you else opponent))))
 

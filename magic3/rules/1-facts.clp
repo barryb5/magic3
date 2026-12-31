@@ -9,6 +9,7 @@
 (deftemplate player
    (slot id) (slot life) (slot poison) (slot experience) (slot rad) (slot hand) (slot library)
    (slot speed) (slot initiative)        ; 0 for no speed; TRUE if they have the initiative
+   (slot monarch)                        ; TRUE if they are the monarch
    (multislot completed)                 ; the dungeons they have completed, such as undercity
    (slot spells)                         ; cast this turn
    (multislot devotion)                  ; colour then number: G 3
@@ -59,6 +60,9 @@
 ; A permanent that is phased out. It has no permanent fact, as it is treated as though it doesn't exist.
 (deftemplate phased-out (slot id))
 
+; A card or token about to be put into a graveyard by this to-do line, from anywhere.
+(deftemplate burying (slot line) (slot object) (slot owner) (slot token))
+
 ; A card about to enter the battlefield because of this to-do line.
 (deftemplate entering
    (slot line) (slot object) (slot card) (multislot types) (slot controller) (slot token) (slot mana-value)
@@ -75,11 +79,13 @@
    (slot source) (slot amount) (slot combat) (slot ability) (slot step) (slot reason)
                                          ; for become-day and become-night, from is what it was, if either
    (slot shares)                         ; for spend-mana, whether the spell shares a creature type with the player's commander
-   (slot by)                             ; for become-target and attack: who controls the source or attacker
+   (slot by)                             ; for become-target, attack and damage: who controls the source or attacker. For add-counters,
+                                         ; who put them there
+   (multislot types)                     ; for a card that went to a graveyard, or left one, a hand or a library: what is printed on it
    (slot attacker)                       ; for block
    (slot excess)                         ; for damage to a permanent, how much of it was more than lethal
    (slot host)                           ; for attach and unattach, the permanent it is on. player is set instead for a player
-   (slot tag)                            ; for begin-step, which phase that an effect added this is
+   (slot tag)                            ; for begin-step, which phase that an effect added this is. For become, monstrous or renowned
    (slot defender) (slot attacked)       ; for attack, as in permanent. player is set only if a player is attacked
    (multislot mana) (multislot counters))
 
@@ -190,7 +196,7 @@
    (slot line) (slot rule) (slot source)
    (multislot changes)                   ; field then value: tapped TRUE
    (multislot counters)                  ; more counters for it to enter with
-   (slot riot)                           ; TRUE for the player's choice of a +1/+1 counter or haste
+   (slot riot)                           ; TRUE for the player's choice of a +1/+1 counter or haste, or unleash for one or none
    (slot unless-life) (multislot unless-reveal))   ; what the player may do to avoid it
 
 (deftemplate trigger-pending
@@ -275,6 +281,7 @@
 (deftemplate dungeon (slot name) (slot key) (slot quality))
 (deftemplate room (slot card) (slot number) (slot name) (multislot leads) (slot does))
 (deftemplate enters-prepared (slot card))
+(deftemplate unleashes (slot card))
 (deftemplate enters-tapped-unless (slot card) (slot life) (multislot reveal))
 ; Mana of a land whose abilities are written as rules, for lands that copy what others could produce. With chosen, it is the
 ; colour chosen as it entered. With identity, any colour of its controller's commander.

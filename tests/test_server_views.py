@@ -342,7 +342,7 @@ class LeakTest(unittest.TestCase):
                     continue
                 if obj.down and obj.id in self.game.state.objects and self.is_hidden(obj, player):
                     continue
-                was_open = event.get("from") in OPEN or event.get("from") == "exile" and event["was"] not in self.ever[player]
+                was_open = event.get("from") in OPEN or event.get("from") == "exile" and "was" in event and event["was"] not in self.ever[player]
                 if was_open or obj.zone in OPEN or event["action"] == "reveal" or obj.card.owner == player:
                     found |= {obj.card.id, *marked(obj.printed["name"])}
         self.log_from[player] = len(self.game.log)

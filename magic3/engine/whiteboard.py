@@ -6,6 +6,7 @@ Kinds of fact:
   written by the engine, read-only for card rules
     player, permanent, stack-item, turn    the game picture
     entering                               a card a todo line would put onto the battlefield
+    burying                                a card or token a todo line would put into a graveyard
     choosing                               the player about to be offered actions
     happened                               what just took place
     resolving, target, chosen              the spell or ability resolving now, and what was picked for it
@@ -28,7 +29,7 @@ Kinds of fact:
 import itertools
 
 ENGINE = "engine"
-READ_ONLY = {"player", "permanent", "stack-item", "turn", "entering", "choosing", "happened", "resolving",
+READ_ONLY = {"player", "permanent", "stack-item", "turn", "entering", "burying", "choosing", "happened", "resolving",
              "picking", "target", "chosen", "zone-card", "phased-out", "did"}
 
 

@@ -236,7 +236,7 @@
 
 (defrule defender
    ?action <- (action (action attack) (object ?p))
-   (permanent (id ?p) (keywords $? defender $?))
+   (permanent (id ?p) (keywords $?keywords&:(member$ defender ?keywords)&:(not (member$ attacks-despite-defender ?keywords))))
    =>
    (retract ?action))
 
@@ -265,6 +265,109 @@
    (not (permanent (id ?blocker) (keywords $? flying|reach $?)))
    =>
    (retract ?action))
+
+; Shadow and horsemanship: only what has it can block this. What has shadow can block nothing else either (rules 702.28b and 702.31b).
+(defrule shadow
+   ?action <- (action (action block) (object ?blocker) (attacker ?attacker))
+   (permanent (id ?attacker) (keywords $?its))
+   (permanent (id ?blocker) (keywords $?own))
+   (test (neq (integerp (member$ shadow ?its)) (integerp (member$ shadow ?own))))
+   =>
+   (retract ?action))
+
+(defrule horsemanship
+   ?action <- (action (action block) (object ?blocker) (attacker ?attacker))
+   (permanent (id ?attacker) (keywords $? horsemanship $?))
+   (not (permanent (id ?blocker) (keywords $? horsemanship $?)))
+   =>
+   (retract ?action))
+
+; Fear and intimidate: only artifact creatures can block this, and those that are black, or that share a color with it
+; (rules 702.36b and 702.13b).
+(defrule fear
+   ?action <- (action (action block) (object ?blocker) (attacker ?attacker))
+   (permanent (id ?attacker) (keywords $? fear $?))
+   (permanent (id ?blocker) (types $?types) (colors $?colors))
+   (test (not (or (member$ Artifact ?types) (member$ B ?colors))))
+   =>
+   (retract ?action))
+
+(defrule intimidate
+   ?action <- (action (action block) (object ?blocker) (attacker ?attacker))
+   (permanent (id ?attacker) (keywords $? intimidate $?) (colors $?its))
+   (permanent (id ?blocker) (types $?types) (colors $?own))
+   (test (not (or (member$ Artifact ?types) (and (> (length$ ?its) 0) (any-of ?its ?own)))))
+   =>
+   (retract ?action))
+
+; Skulk: creatures with greater power can't block this (rule 702.118b).
+(defrule skulk
+   ?action <- (action (action block) (object ?blocker) (attacker ?attacker))
+   (permanent (id ?attacker) (keywords $? skulk $?) (power ?power))
+   (permanent (id ?blocker) (power ?more&:(> ?more ?power)))
+   =>
+   (retract ?action))
+
+; Decayed: it can't block, and is sacrificed at the end of a combat in which it attacks (rule 702.147a).
+(defrule decayed-cant-block
+   ?action <- (action (action block) (object ?p))
+   (permanent (id ?p) (keywords $? decayed $?))
+   =>
+   (retract ?action))
+
+(defrule decayed-trigger
+   (happened (id ?event) (action attack) (object ?p))
+   (permanent (id ?p) (controller ?c) (keywords $? decayed $?))
+   =>
+   (assert (trigger-pending (ability decayed) (source ?p) (controller ?c) (event ?event))))
+
+(defrule decayed-resolve
+   (resolving (ability decayed) (source ?p) (controller ?c) (timestamp ?t))
+   =>
+   (assert (note (name later) (source ?p) (player ?c) (data decayed-end end-combat any ?p) (timestamp ?t))))
+
+(defrule decayed-end
+   (resolving (ability decayed-end) (about ?p) (controller ?c))
+   (permanent (id ?p) (controller ?c) (left FALSE))
+   =>
+   (assert (todo (action sacrifice) (object ?p))))
+
+; Unleash: it may enter with a +1/+1 counter, and can't block while it has one (rule 702.98a).
+(defrule unleash
+   (entering (line ?line) (object ?p) (card ?card))
+   (unleashes (card ?card))
+   =>
+   (assert (proposal (line ?line) (rule unleash) (source ?p) (riot unleash))))
+
+(defrule unleashed-cant-block
+   ?action <- (action (action block) (object ?p))
+   (permanent (id ?p) (keywords $? unleash $?) (counters $?counters&:(> (counter-count +1/+1 ?counters) 0)))
+   =>
+   (retract ?action))
+
+; Flanking: a creature without flanking that blocks this gets -1/-1 until end of turn (rule 702.25a).
+(defrule flanking-trigger
+   (happened (id ?event) (action block) (object ?blocker) (attacker ?p))
+   (permanent (id ?p) (controller ?c) (keywords $? flanking $?))
+   (not (permanent (id ?blocker) (keywords $? flanking $?)))
+   =>
+   (assert (trigger-pending (ability flanking) (source ?p) (controller ?c) (event ?event) (about ?blocker))))
+
+(defrule flanking-resolve
+   (resolving (ability flanking) (about ?blocker) (timestamp ?t))
+   (permanent (id ?blocker) (left FALSE))
+   =>
+   (assert (effect (source nil) (timestamp ?t) (duration turn) (affects ?blocker) (operations layer 7c power -1 toughness -1))))
+
+; Ascend: once a player with a permanent that has it controls ten permanents, they have the city's blessing for the rest of the
+; game (rule 702.131b).
+(defrule ascend
+   (happened)
+   (permanent (controller ?c) (keywords $? ascend $?) (left FALSE))
+   (not (note (name citys-blessing) (data ?c)))
+   (test (>= (length$ (find-all-facts ((?f permanent)) (and (eq ?f:controller ?c) (eq ?f:left FALSE)))) 10))
+   =>
+   (assert (note (name citys-blessing) (data ?c))))
 
 ; Landwalk: can't be blocked while the defending player controls a land of this kind.
 (deftemplate landwalk (slot keyword) (slot land))

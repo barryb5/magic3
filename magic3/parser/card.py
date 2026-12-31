@@ -9,11 +9,12 @@ from .ability import SELF, Ability, Amount, Ref, head, rule
 from .costs import MANA, cost_slots, object_cost, read_cost, symbols
 from .effects import (BASE_SIZE, CANT, EXILE_TOP, KEYWORDS_LIST, MAX_SPEED, MORE_BLOCKS, SIZE, blocks_more, condition, exceptions, how_many, keyword_words, quantity, something_else, read_effects,
                       read_kinds, read_sentence)
+from .meanings import PLAIN, meaning
 from .things import COUNTER, NUMBER, Unread, number, read_things, watchable
 from .words import (ABILITY_WORDS, BASIC_LAND_TYPES, CARD_TYPES, COLORS, DASH_KEYWORDS, DECK_KEYWORDS, KEYWORDS, ORDINALS, PRINTED_KEYWORDS, SPELL_TYPES, SUBTYPES,
                     SUBTYPES_OF)
 
-THIS = "Saga|Room|creature|land|artifact|enchantment|spell|permanent|card|token|[Aa]ura|[Ee]quipment|[Vv]ehicle|Spacecraft|Background|Shrine"
+THIS = "Saga|Room|creature|land|artifact|enchantment|spell|permanent|card|token|[Aa]ura|[Ee]quipment|[Vv]ehicle|Spacecraft|Background|Shrine|Siege|Class"
 
 
 def _apart(text, keyword):
@@ -45,7 +46,7 @@ def _parse(name, text, types, subtypes, keywords, size, two_sided, costs_x, lege
     """`key` is what its rules call it, if that isn't its name."""
     reader = CardReader(name, types, subtypes, keywords, costs_x)
     reader.key = key or reader.key
-    reader.mana_cost = mana_cost
+    reader.mana_cost, reader.size = mana_cost, size
     # A word before a dash that has reminder text means something. Flavor words have none of their own, and are written as titles.
     reader.explained = {word.lower() for word in re.findall(r"^(?:• )?([^—\n]+) — [^\n]*\(", text, re.M)
                         if not re.fullmatch(r"[A-Z]\S*(?: [A-Z]\S*)+", word)}
@@ -150,6 +151,7 @@ class CardReader:
         self.only = []  # conditions for the ability being read now, as patterns
         self.sized = set()  # which of power and toughness an ability sets
         self.mana_cost = ()
+        self.size = None, None  # the power and toughness printed on it
         self.escalate = None
         self.sacrifices = False  # whether one thing is sacrificed to cast it
         self.creature_at = None  # which rule makes a Spacecraft a creature
@@ -192,9 +194,11 @@ class CardReader:
         line = self.named(self.unquoted(line))
         if match := re.match(rf"({ROMAN}(?:, {ROMAN})*) — (.+)", line):
             return self.chapter([ROMAN_NUMERALS[n] for n in match[1].split(", ")], re.sub(TITLE, "", self.unlabelled(match[2])))
+        if match := re.match(r"Boast — (.+?)\.?$", line):  # rule 702.142a
+            line = f"{match[1]}. Activate only if ~ attacked this turn and only once each turn."
         line = self.unlabelled(line)
         kept = len(self.out), len(self.facts), self.count, self.spell and vars(self.spell).copy()
-        if "defending player controls" in line and not line.startswith("Whenever ~ attacks, "):
+        if "defending player controls" in line and not line.startswith(("Whenever ~ attacks, ", "~ can't attack unless ")):
             raise Unread(line.rstrip("."))  # it is about the attack that triggered it (rule 508.5)
         for reader in (self.keyword_line, self.keyword_with_value, self.modal, self.once_only, self.exert, self.more_mana, self.trigger, self.loyalty, self.activated, self.casting,
                        self.entering,
@@ -229,7 +233,10 @@ class CardReader:
             text, after = match[1], line[match.end():]
             name = self.ward(text[len("Ward—"):]) if text.startswith("Ward—") else self.give(text.rstrip(".,") + ".")
             return name + "." * (text.endswith(".") and bool(re.match(r"$| [A-Z~]", after)))
+        line = line.replace('"legend rule"', "legend rule")
         line = re.sub(r'"([^"]+)"', keyword, line)  # first, since such an ability may give itself
+        line = re.sub(rf"\b(have|has|gains?|and|with) ({PLAIN})(?= until|[.,]|$)",
+                      lambda match: f"{match[1]} {self.give(' '.join(meaning(match[2])))}", line)
         this = r"((?:has|have|and) )this ability\b"
         if re.search(rf"\bcopy of .+, except .*{this}", line):
             line = re.sub(this, rf"\1{self.key if self.given else self.give(line)}", line)
@@ -276,12 +283,12 @@ class CardReader:
         return True
 
     def limits(self, text):
-        """Takes "Activate only ..." off the end. Returns what is left, the speed, what must be true, and whether it is once a turn."""
+        """Takes "Activate only ..." off the end. Returns what is left, the speed, what must be true, and how many times a turn, or 0."""
         limits = []
-        while found := re.fullmatch(r"(.+?\.) (Activate only [^.]+)\.?", text):
+        while found := re.fullmatch(r"(.+?\.) (Activate (?:only|no more than) [^.]+)\.?", text):
             limits += re.split(r" and only (?=once|if|as)", found[2])
             text = found[1]
-        speed, needs, once = "", [], False
+        speed, needs, once = "", [], 0
         for limit in limits:
             limit = limit if limit.startswith("Activate") else f"Activate only {limit}"
             if limit == "Activate only as a sorcery":
@@ -289,7 +296,9 @@ class CardReader:
             elif limit == "Activate only during your turn":
                 needs.append("(turn (active ?c))")
             elif limit == "Activate only once each turn":
-                once = True
+                once = 1
+            elif found := re.fullmatch(rf"Activate no more than (twice|{NUMBER} times) each turn", limit):
+                once = 2 if found[1] == "twice" else number(found[1].split()[0])
             elif found := re.fullmatch(r"Activate only if (.+)", limit):
                 needs += condition(None, self.any_land(found[1]))
             else:
@@ -317,6 +326,8 @@ class CardReader:
         words = [p.lower().replace(" ", "-") for p in parts]
         if re.fullmatch(r"Partner—.+|Choose a Background|Doctor's companion", line):
             return True  # these only say who may lead a deck together (rule 702.124a)
+        if line == "Unleash" or line == "Ascend" and self.is_spell:
+            return False
         if all(w in KEYWORDS or w in PRINTED_KEYWORDS or w in DECK_KEYWORDS for w in words) and len(set(words)) == len(words):
             if missing := [p for p, w in zip(parts, words) if w not in DECK_KEYWORDS and w not in self.keywords]:
                 raise Unread(", ".join(missing))
@@ -332,7 +343,38 @@ class CardReader:
             len(parts) > 1 and all(self.keyword_line(p) for p in parts))
 
     def keyword_with_value(self, line):
-        if match := re.fullmatch(r"Ward \{(\d+)\}", line, re.I):
+        if sentences := meaning(line):
+            for sentence in sentences:
+                if "{power}" in sentence and not self.size[0]:
+                    raise Unread(line)
+                self.read(sentence.replace("{power}", str(self.size[0])))
+            return True
+        if match := re.fullmatch(rf"Echo ({MANA})", line, re.I):
+            self.echo(match[1])
+        elif line == "Unleash":
+            self.fact("unleashes", "")
+            self.seen.add("unleash")
+        elif line == "Ascend" and self.is_spell:  # rule 702.131a
+            Ability.write(self.spell_ability(), ["(test (>= (length$ (find-all-facts ((?f permanent)) (and (eq ?f:controller ?c) (eq ?f:left FALSE)))) 10))"],
+                          ["(assert (note (name citys-blessing) (data ?c)))"])
+            self.spell_text.append(line)
+            self.seen.add("ascend")
+        elif match := re.fullmatch(r"Toxic (\d+)", line, re.I):
+            self.lasting([self.me(" (timestamp ?t)")], "?self", f"layer 6 add-keywords toxic-{match[1]}")
+        elif match := re.fullmatch(rf"Entwine ({MANA})", line, re.I):  # rule 702.42a
+            modes = sum(fact.startswith("(mode (card") for fact in self.facts)
+            if not modes:
+                raise Unread(line)
+            self.fact("cast-option", f"(name entwine) (cost {symbols(match[1])}) (least {modes}) (most {modes})")
+        elif match := re.fullmatch(r"(Jump-start|Retrace)", line, re.I):  # rules 702.133a and 702.81a
+            card = "land card" if match[1].lower() == "retrace" else "card"
+            self.fact("graveyard-cast", f"(name {match[1].lower()}) (cost {' '.join(self.mana_cost)}) (pay-with {object_cost(self, 'discard', 'a', card)})")
+        elif match := re.fullmatch(r"Escape—([^.]+)\.?", line, re.I):  # rule 702.138a
+            cost = read_cost(self, match[1])
+            if set(cost) - {"cost", "pay-with"}:
+                raise Unread(line)
+            self.fact("graveyard-cast", f"(name escape) {cost_slots(cost)}")
+        elif match := re.fullmatch(r"Ward \{(\d+)\}", line, re.I):
             self.lasting([self.me(" (timestamp ?t)")], "?self", f"layer 6 add-keywords ward-{match[1]}")
         elif match := re.fullmatch(r"Ward—(.+)", line):
             self.lasting([self.me(" (timestamp ?t)")], "?self", f"layer 6 add-keywords {self.ward(match[1])}")
@@ -444,6 +486,16 @@ class CardReader:
         else:
             return False
         return True
+
+    def echo(self, cost):
+        """Paid once by each player who controls it, at the first upkeep they get (rule 702.30a)."""
+        owed, self.only = self.only, [*self.only, "(not (note (name echoed) (source ?self) (player ?c)))"]
+        try:
+            self.read(f"At the beginning of your upkeep, sacrifice ~ unless you pay {cost}.")
+        finally:
+            self.only = owed
+        self.write([self.me(), "(happened (action begin-step) (step upkeep) (player ?c))"],
+                   ["(assert (note (name echoed) (source ?self) (player ?c)))"], -9500)
 
     def ward(self, text):
         """The keyword for a ward whose cost isn't just mana. A ward fact says what that cost is."""
@@ -644,13 +696,15 @@ class CardReader:
             del cost["discard"]
             self.fact("hand-ability", f"(does {name}) {cost_slots(cost)}")
             return True
-        if buried and set(cost) - {"cost", "pay-with", "exile"}:
-            raise Unread(line)
+        if buried and (set(cost) - {"cost", "pay-with", "exile"} or re.search(r"~'s (?:power|toughness|mana value)", text)):
+            raise Unread(line)  # by then it is somewhere else
         if once:
-            lhs.append(f"(not (note (name used-this-turn) (source ?self) (data {name})))")
+            lhs.append(f"(not (note (name used-this-turn) (source ?self) (data {name})))" if once == 1 else
+                       "(test (< (length$ (find-all-facts ((?n note)) (and (eq ?n:name used-this-turn) (eq ?n:source ?self) "
+                       f"(eq (nth$ 1 ?n:data) {name})))) {once}))")
             self.out.append(rule(f"{name}-used", [
-                f"(happened (action activate) (ability {name}) (object ?self))"],
-                [f"(assert (note (name used-this-turn) (source ?self) (data {name}) (duration turn)))"]))
+                f"(happened {'' if once == 1 else '(id ?event) '}(action activate) (ability {name}) (object ?self))"],
+                [f"(assert (note (name used-this-turn) (source ?self) (data {name}{'' if once == 1 else ' ?event'}) (duration turn)))"]))
         self.offer(name, f"(action activate) (ability {name}) {cost_slots(cost)}{extra}", lhs, buried)
         return True
 
@@ -978,6 +1032,12 @@ class CardReader:
                         text = text[condition_text.end():]  # which can't change
                     elif condition_text[1].startswith("~ ") and "it" not in found[0].event:  # what "it" then means
                         text = re.sub(r"^(if .+?, )it ", r"\1~ ", text)
+            if had := re.match(rf"if it had (no|an?) ({COUNTER}) counters? on it, ", text):  # which can't change any more
+                if "it" not in found[0].event:
+                    raise Unread(line)
+                for one in found:
+                    one.lhs.append(f"(permanent (id {one.event['it'][0]}) (counters $?had&:({'=' if had[1] == 'no' else '>'} (counter-count {had[2]} ?had) 0)))")
+                text = text[had.end():]
             if self.is_spell and not buried and "cycling" not in " ".join(found[0].lhs):
                 raise Unread(line)
             x = None
@@ -1083,12 +1143,18 @@ class CardReader:
             if not {match[1], match[2]} <= SUBTYPES.keys():
                 raise Unread(line)
             self.fact("enters-tapped-unless", f"(reveal {match[1]} {match[2]})")
+        elif (match := re.fullmatch(r"If ([^,]+), (~ enters with .+)", line)) and "~" not in match[1]:
+            before, self.only = self.only, condition(None, match[1])
+            try:
+                return self.entering(match[2])
+            finally:
+                self.only = before
         elif match := re.fullmatch(rf"~ enters with ({NUMBER}|X) (?:additional )?({COUNTER}) counters? on it(?: for each (.+))?", line):
             x = "?x" if match[1] == "X" and self.costs_x else str(number(match[1]))
             if match[3]:
                 x = f"(* {x} {how_many(Ability(self.key, 'x', [], []), match[3]).expr})"
             slot = " (x ?x&~nil)" if "?x" in x else ""
-            self.write([arriving[:-1] + slot + ")"], [
+            self.write([arriving[:-1] + slot + ")", *self.only], [
                 f"(if (> {x} 0) then (assert (proposal (line ?line) (rule enters-with-counters) (counters {match[2]} {x}))))"])
         else:
             return False
@@ -1149,7 +1215,9 @@ class CardReader:
             return self.fact("counter-limit", f"(kind {match[2]}) (most {number(match[1])})")
         if self.triggers_again(line, needs):
             return
-        if self.combat_cost(line, needs) or self.changes_what_happens(line, needs) or self.changes_costs(line, needs) or self.helps_pay(line, needs) or self.helps_spells(line, needs) or self.permits(line, needs) or self.kinds(line, needs):
+        if match := re.fullmatch(r"The legend rule doesn't apply to (.+)", line):
+            line = f"{match[1]} ignore the legend rule"
+        if self.combat_limit(line, needs) or self.combat_cost(line, needs) or self.changes_what_happens(line, needs) or self.changes_costs(line, needs) or self.helps_pay(line, needs) or self.helps_spells(line, needs) or self.permits(line, needs) or self.kinds(line, needs):
             return
         if match := re.fullmatch(r"~'s (power|toughness|power and toughness) (?:is|are each) equal to (.+)", line):
             if needs:
@@ -1180,8 +1248,11 @@ class CardReader:
                                "(note (name attacked) (data ?self ? ?player ?))"], ["(retract ?action)"])
         if re.fullmatch(r"~ attacks each combat if able", line):
             return self.lasting([self.me(" (timestamp ?t)"), *needs], "?self", "layer 6 add-keywords attacks-if-able")
-        if re.fullmatch(r"Prevent all damage that would be dealt to ~", line) and not needs:
-            return self.write([self.me(), "?line <- (todo (action damage) (object ?self))"], ["(retract ?line)"])
+        if match := re.fullmatch(r"Prevent all (combat |noncombat )?damage that would be dealt to (~|you)", line):
+            kind = {None: "", "combat ": " (combat TRUE)", "noncombat ": " (combat ~TRUE)"}[match[1]]
+            return self.write([self.me(), *needs, f"?line <- (todo (action damage) ({'object ?self' if match[2] == '~' else 'player ?c'}){kind})"], ["(retract ?line)"])
+        if re.fullmatch(r"Skip your draw step", line):
+            return self.allow("skip-draw", 1, needs)
         if match := re.fullmatch(r"(Enchanted|Equipped) (?:creature|permanent|artifact|land) (.+)", line):
             return self.on_host(match[2], needs)
         if match := re.fullmatch(r"(.+?) get \+(X|0)/\+(X|0), where X is (.+)", line):  # a number that CLIPS can keep watching
@@ -1346,7 +1417,27 @@ class CardReader:
         return True
 
     def changes_what_happens(self, line, needs):
-        """Replacement effects that add to what would happen: counters, tokens, damage and life."""
+        """Replacement effects that change or add to what would happen: counters, tokens, damage, life, cards drawn and deaths."""
+        if match := re.fullmatch(r"(Players|Your opponents|You) can't gain life", line):
+            who = {"Players": "?", "Your opponents": "?p&~?c", "You": "?c"}[match[1]]
+            self.write([self.me(), *needs, f"?line <- (todo (action gain-life) (player {who}))"], ["(retract ?line)"])
+            return True
+        if re.fullmatch(r"If you would draw a card, draw two cards instead", line):
+            self.write([self.me(), *needs, "(todo (id ?line) (action draw) (player ?c) (count ?n&:(> ?n 0)))"],
+                       [f"(assert (proposal (line ?line) (rule {self.key}) (source ?self) (changes count (* 2 ?n))))"])
+            return True
+        if match := re.fullmatch(r"If (an?|another) (.+) would die, exile it instead", line):
+            things = read_things(("other " if match[1] == "another" else "") + match[2])
+            if not re.search(r"creature", match[2]):
+                raise Unread(line)
+            self.write([self.me(), *needs, "(todo (id ?line) (action move) (object ?p) (to graveyard))", *things.pattern("p")],
+                       [f"(assert (proposal (line ?line) (rule {self.key}) (source ?self) (changes to exile)))"])
+            return True
+        if match := re.fullmatch(r"If a card( or token)? would be put into (a|your|an opponent's) graveyard from anywhere, exile (?:it|that card) instead", line):
+            whose = {"a": "", "your": " (owner ?c)", "an opponent's": " (owner ~?c)"}[match[2]]
+            self.write([self.me(), *needs, f"(burying (line ?line){whose}{'' if match[1] else ' (token ~TRUE)'})", "(todo (id ?line) (to graveyard))"],
+                       [f"(assert (proposal (line ?line) (rule {self.key}) (source ?self) (changes to exile)))"])
+            return True
         if match := re.fullmatch(r"If (?:one or more|an effect would put one or more) (\+1/\+1 )?counters (?:would be put )?on an? (.+?),? "
                                  r"(?:that many plus one|(twice that many)|it puts (twice that many) of those) (?:\+1/\+1 |of each of those kinds of )?"
                                  r"(?:counters )?(?:are put )?on (?:it|that creature|that permanent) instead", re.sub(r", (?=that|twice)", " ", line)):
@@ -1364,7 +1455,8 @@ class CardReader:
                         "(entering (line ?line) (controller ?c) (types $?types))", *([f"(test {tests.strip()})"] if tests.strip() else [])], proposal)
             return True
         if re.fullmatch(r"If (?:an effect would create one or more tokens|one or more tokens would be created) under your control, "
-                        r"(?:it creates )?twice that many of those tokens(?: are created)? instead", line) and not needs:
+                        r"(?:it creates )?twice that many of those tokens(?: are created)? instead|"
+                        r"If you would create one or more tokens, instead create twice that many(?: of those tokens)?", line) and not needs:
             self.write([self.me(), "(todo (id ?line) (action create-token) (player ?c) (count ?n))"],
                        [f"(assert (proposal (line ?line) (rule {self.key}) (source ?self) (changes count (* 2 (if (integerp ?n) then ?n else 1)))))"])
             return True
@@ -1372,12 +1464,12 @@ class CardReader:
                                  r"( or a permanent an opponent controls)?, it deals (double|triple|that much) (?:that )?damage"
                                  r"(?: plus (\d+))?(?: to that permanent or player)? instead", line):
             color, calm, to, also, times, plus = match.groups()
-            if needs or (times == "that much") != bool(plus) or color and color.strip() not in COLORS or (to == "an opponent") and not also:
+            if needs or (times == "that much") != bool(plus) or color and color.strip() not in COLORS:
                 raise Unread(line)
             amount = f"(+ ?n {plus})" if plus else f"(* {2 if times == 'double' else 3} ?n)"
             tests = ["(eq (controller-of ?source) ?c)"]
             if to == "an opponent":
-                tests.append("(if (eq ?o nil) then (neq ?hit ?c) else (neq (controller-of ?o) ?c))")
+                tests.append("(and (eq ?o nil) (neq ?hit ?c))" if not also else "(if (eq ?o nil) then (neq ?hit ?c) else (neq (controller-of ?o) ?c))")
             if color:
                 tests.append(f"(any-factp ((?f permanent stack-item)) (and (eq ?f:id ?source) (member$ {COLORS[color.strip()]} ?f:colors)))")
             self.write([self.me(), "(todo (id ?line) (action damage) (source ?source) (object ?o) (player ?hit) (amount ?n&:(> ?n 0))"
@@ -1445,6 +1537,29 @@ class CardReader:
             f"(amount {'-' if how == 'less' else ''}{many}){way}))"])
         return True
 
+    def combat_limit(self, line, needs):
+        """Who can't block these, or whom this can't attack."""
+        if match := re.fullmatch(r"~ can't attack unless defending player controls (an? .+)", line):
+            things = read_things(re.sub(r"^an? ", "", match[1]))
+            things.add("(eq {controller} ?defender)")
+            self.write(["?action <- (action (action attack) (object ?self) (defender ?defender))", self.me(), *needs,
+                        f"(not (and {' '.join(things.pattern('n'))}))"], ["(retract ?action)"])
+            return True
+        if not (match := re.fullmatch(r"(~|[^~]+?) can't be blocked (except )?by (.+)", line)):
+            return False
+        one, mine = ("?self", []) if match[1] == "~" else ("?q", read_things(match[1]).pattern("q"))
+        if match[1] != "~" and not self.plural(match[1]):
+            raise Unread(line)
+        if many := re.fullmatch(rf"({NUMBER}) or more creatures", match[3]):
+            if not match[2]:
+                raise Unread(line)
+            self.write([f"(action (action block) (attacker {one}))", self.me(), *needs, *mine], [f"(assert (limit (attacker {one}) (least {number(many[1])})))"])
+            return True
+        who = read_things(match[3]).pattern("blocker")
+        self.write([f"?action <- (action (action block) (object ?blocker) (attacker {one}))", self.me(), *needs, *mine,
+                    *([f"(not (and {' '.join(who)}))"] if match[2] else who)], ["(retract ?action)"])
+        return True
+
     def permits(self, line, needs):
         """What a player may or can't cast or play."""
         if re.fullmatch(r"You may play lands from your graveyard", line):
@@ -1457,6 +1572,9 @@ class CardReader:
             self.write(["(choosing (player ?c))", self.me(), *needs],
                        ["(assert (allowance (player ?c) (what flash) (amount 1) (source ?self)))" if not types else
                         f"(assert (allowance (player ?c) (what flash-types) (types {' '.join(types)}) (source ?self)))"])
+        elif re.fullmatch(r"You have hexproof", line):  # rule 702.11c
+            self.write(["(picking (id ?id) (targeted TRUE) (controller ?by))", "?pick <- (may-pick (for ?id) (player ?c))", self.me(), *needs,
+                        "(test (neq ?by ?c))"], ["(retract ?pick)"])
         elif match := re.fullmatch(r"Your opponents can't cast spells( during your turn)?", line):
             self.write(["?action <- (action (action cast) (player ?p))", self.me().replace("?c", "?c&~?p"), *needs,
                         *(["(turn (active ?c))"] if match[1] else [])], ["(retract ?action)"])
@@ -1508,10 +1626,16 @@ class CardReader:
                 raise Unread(text)
             words = f"layer 6 add-keywords {' '.join(keyword_words(match[4]))} " if match[4] else ""
             return match[1], f"{words}layer 7c power {int(match[2])} toughness {int(match[3])}", match[5]
+        if match := re.fullmatch(r"(.+?) can attack as though (?:it|they) didn't have defender", text, re.I):
+            return match[1], "layer 6 add-keywords attacks-despite-defender", None
         if match := re.fullmatch(rf"(.+?) (?:has|have) ({KEYWORDS_LIST})", text, re.I):
             return match[1], f"layer 6 add-keywords {' '.join(keyword_words(match[2]))}", None
         if match := re.fullmatch(rf"(.+?) can't ({'|'.join(sorted(CANT, key=len, reverse=True))})", text, re.I):
             return match[1], f"layer 6 add-keywords {' '.join(CANT[match[2]])}", None
+        if match := re.fullmatch(r"(.+?) ignore the legend rule", text, re.I):
+            return match[1], "layer 6 add-keywords no-legend-rule", None
+        if match := re.fullmatch(r"(.+?) (?:is|are) all colors", text, re.I):
+            return match[1], "layer 5 set-colors W U B R G", None
         if match := re.fullmatch(rf"(.+?) can block {MORE_BLOCKS}(?: each combat)?", text, re.I):
             return match[1], f"layer 6 add-keywords {blocks_more(match)}", None
         if match := re.fullmatch(rf"(.+?) loses? all abilities(?: and (?:has|have) {BASE_SIZE})?", text, re.I):
@@ -1667,6 +1791,13 @@ def _damaged_dies(reader, match):
     return died
 
 
+@event(r"(.+?) is put into your graveyard from the battlefield")
+def _dies_as_yours(reader, match):
+    found = _dies(reader, re.fullmatch(r"(.+?) (is put into a graveyard from the battlefield)", f"{match[1]} is put into a graveyard from the battlefield"))
+    found.lhs.append("(happened (id ?event) (player ?c))")
+    return found
+
+
 @event(r"(.+?) (dies|die|is put into a graveyard from the battlefield|leaves the battlefield)")
 def _dies(reader, match):
     where = "" if "leaves" in match[2] else " (to graveyard)"
@@ -1695,6 +1826,41 @@ def _dies(reader, match):
     creature = ["(permanent (id ?e) (types $? Creature $?))"] if match[2] == "dies" and not named else []
     return Trigger([f"(happened (id ?event) (from battlefield){where} (was ?e) (object ?gone))", reader.me(left=""), *seen, *creature],
                    {"it": ("?e", ABOUT), "card": ("?gone", ABOUT_CARD)})
+
+
+WHO = {"you": ("?c", "?c"), "an opponent": ("?p&~?c", "?p"), "a player": ("?p", "?p")}  # how a pattern names them, and its variable
+YOUR_WALKER = "(defender ?c) (attacked ?at)"  # you, or a planeswalker you control, but not a battle you protect
+ATTACKED = {" a player": "(player ?hit&~nil)", " you or a planeswalker you control": YOUR_WALKER, " an opponent": "(player ?hit&~nil&~?c)", " one of your opponents": "(player ?hit&~nil&~?c)",
+            " you": "(player ?c)"}
+
+
+@event(rf"({NUMBER}) or more (.+) attack (a player|you|an opponent)")
+def _several_attack(reader, match):
+    """Triggers once for each player that this many of them attack: as CLIPS is told of the last one it takes."""
+    many, things = number(match[1]), read_things(match[2])
+    who = ATTACKED[f" {match[3]}"]
+    var = "?c" if match[3] == "you" else "?hit"
+    count = (f"(length$ (find-all-facts ((?h happened)) (and (eq ?h:action attack) (eq ?h:player {var}) (<= ?h:id ?event) "
+             f"(any-factp ((?f permanent)) (and (eq ?f:id ?h:object) {things.query()})))))")
+    return Trigger([reader.me(left=""), f"(happened (id ?event) (action attack) (object ?e) {who})",
+                    *things.pattern("e"), f"(test (= {count} {many}))"],
+                   {"player": (var, ABOUT_PLAYER)})
+
+
+@event(r"(?!you )(.+?) attacks?( a player| an opponent| one of your opponents| you| you or a planeswalker you control)")
+def _attacks_someone(reader, match):
+    whom, remembers = ATTACKED[match[2]], {"player": ("?c" if match[2].startswith(" you") else "?hit", ABOUT_PLAYER)}
+    if whom == YOUR_WALKER and match[1].startswith("one or more"):
+        raise Unread(match[0])
+    if match[1].startswith("one or more"):  # once for each player they attack
+        found = _attack_together(reader, match[1], whom.replace("&~nil", "").replace("&~?c", ""))
+        found.lhs = [found.lhs[1], found.lhs[0].replace("(player ?hit)", whom), *found.lhs[2:]]
+        return Trigger(found.lhs, {**found.event, **remembers})
+    seen = [] if match[1] == "~" else _seen(reader, match[1])
+    one = "?self" if match[1] == "~" else "?e"
+    if whom == YOUR_WALKER:
+        seen.append("(not (permanent (id ?at) (types $? Battle $?)))")
+    return Trigger([reader.me(left=""), f"(happened (id ?event) (action attack) (object {one}) {whom})", *seen], {"it": (one, ABOUT), **remembers})
 
 
 @event(r"(.+?) attacks?( alone)?")
@@ -1768,6 +1934,39 @@ def _day_changes(reader, match):
     return Trigger(["(happened (id ?event) (action become-day|become-night) (from ~nil))", reader.me()])
 
 
+@event(r"~ (blocks|becomes blocked by) (an? .+)")
+def _meets(reader, match):
+    """Once for each such creature, which is what "it" then means (rules 509.3b and 509.3d)."""
+    mine, theirs = ("object", "attacker") if match[1] == "blocks" else ("attacker", "object")
+    return Trigger([f"(happened (id ?event) (action block) ({mine} ?self) ({theirs} ?e))", reader.me(left=""), *_seen(reader, match[2])],
+                   {"it": ("?e", ABOUT)})
+
+
+@event(r"~ and at least one other creature with (greater power|power greater than ~'s power) attack")
+def _attacks_with_stronger(reader, match):
+    return Trigger(["(happened (id ?event) (action attack) (object ?self))", reader.me(" (power ?power)", left=""),
+                    "(exists (happened (action attack) (object ?other&~?self)) (permanent (id ?other) (power ?more&:(> ?more ?power))))"],
+                   {"it": ("?self", ABOUT)})
+
+
+@event(r"~ attacks the player with the most life or tied for most life")
+def _attacks_the_leader(reader, match):
+    return Trigger(["(happened (id ?event) (action attack) (object ?self) (player ?hit&~nil))", reader.me(left=""),
+                    "(player (id ?hit) (life ?life))", "(not (player (life ?more&:(> ?more ?life))))"], {"it": ("?self", ABOUT)})
+
+
+@event(rf"the last ({COUNTER}) counter is removed from ~")
+def _last_counter_goes(reader, match):
+    return Trigger([f"(happened (id ?event) (action add-counters) (object ?self) (counters $? {match[1]} ?less&:(< ?less 0) $?))",
+                    reader.me(f" (counters $?left&:(= (counter-count {match[1]} ?left) 0))")], {"it": ("?self", ABOUT)})
+
+
+@event(r"~ (?:becomes (monstrous|renowned)|(exploits) a creature)")
+def _own_deed(reader, match):
+    did = f"(action become) (tag {match[1]})" if match[1] else "(action exploit)"
+    return Trigger([f"(happened (id ?event) {did} (object ?self))", reader.me(left="")], {"it": ("?self", ABOUT)})
+
+
 @event(r"~ (blocks|becomes blocked|becomes tapped|becomes untapped)( during your untap step)?")
 def _own_state(reader, match):
     if match[1] == "becomes blocked":  # once, however many creatures block it (rule 509.3c)
@@ -1812,29 +2011,74 @@ def _hits(reader, match):
                     *seen], remembers)
 
 
+@event(r"(.+?) deals? (combat |noncombat )?damage(?: to (a creature|an opponent|a player|a player or planeswalker))?")
+def _deals(reader, match):
+    """To anything at all, once however many it damages together, or to one kind of thing."""
+    text, combat = match[1], {None: "", "combat ": " (combat TRUE)", "noncombat ": " (combat FALSE)"}[match[2]]
+    if text.startswith("one or more"):
+        raise Unread(match[0])
+    source, seen = "?e", []
+    if text == "~":
+        source = "?self"
+    elif text in ("equipped creature", "enchanted creature"):
+        seen = ["(permanent (id ?self) (attached-to ?e))"]
+    elif text == "a source you control":
+        combat += " (by ?c)"
+    else:
+        seen = _seen(reader, text)
+    about = {} if text == "a source you control" else {"it": (source, ABOUT)}
+    if match[3] == "a creature":
+        return Trigger([reader.me(left=""), f"(happened (id ?event) (action damage){combat} (source {source}) (object ?struck&~nil) (amount ?much))",
+                        "(permanent (id ?struck) (types $? Creature $?))", *seen], {"it": ("?struck", ABOUT), "amount": ("?much", Amount("?about"))})
+    if match[3]:
+        if "walker" in match[3]:
+            raise Unread(match[0])
+        who = "?hit&~nil" + ("&~?c" if match[3] == "an opponent" else "")
+        return Trigger([reader.me(left=""), f"(happened (id ?event) (action damage){combat} (source {source}) (player {who}) (amount ?much))", *seen],
+                       {**about, "player": ("?hit", ABOUT_PLAYER), "amount": ("?much", Amount("?about"))})
+    same = f"(happened (id ?sooner&:(< ?sooner ?event)) (action damage){combat} (source {source}))"
+    kind = {None: "", "combat ": " (eq ?h:combat TRUE)", "noncombat ": " (eq ?h:combat FALSE)"}[match[2]]
+    total = f"(total-of (find-all-facts ((?h happened)) (and (eq ?h:action damage) (eq ?h:source {source}){kind})) amount)"
+    return Trigger([reader.me(left=""), f"(happened (id ?event) (action damage){combat} (source {source}))", *seen, f"(not {same})"],
+                   {**about, "amount": (total, Amount("?about"))})
+
+
 @event(r"~ is dealt damage")
 def _is_hurt(reader, match):
     return Trigger(["(happened (id ?event) (action damage) (object ?self) (amount ?much))", reader.me(left="")],
                    {"it": ("?self", ABOUT), "amount": ("?much", Amount("?about"))})
 
 
-@event(r"(you|an opponent|a player) casts? (or copy |or copies )?(an?|(?:your|their) (\w+)) (.*?)spells?( with .+?| that .+?)??"
-       r"( each turn| during (?:an opponent's|your) turn)?")
+@event(r"(you|an opponent|a player) casts? (or copy |or copies )?(an?|another|(?:your|their) (\w+)) (.*?)spells?( with .+?| that .+?| of the chosen type)??"
+       r"(?: from (your hand|your graveyard|exile))?( each turn| during (?:an opponent's|your) turn)?")
 def _casts(reader, match):
     who = {"you": "?c", "an opponent": "?p&~?c", "a player": "?p"}[match[1]]
     var = "?c" if who == "?c" else "?p"
-    copies, nth, kind, limit, when = match[2], match[4], match[5], match[6], match[7] or ""
+    copies, nth, kind, limit, when = match[2], match[4], match[5], match[6], match[8] or ""
+    origin = f" (from {match[7].split()[-1]})" if match[7] else ""
     things = read_things(f"{kind}spell{limit or ''}".strip())
     extra = []
     if nth:
-        if nth not in ORDINALS or when != " each turn" or kind or limit or copies:
+        if nth not in ORDINALS or when != " each turn" or limit or copies or origin:
             raise Unread(match[0])
         extra = [f"(player (id {var}) (spells {ORDINALS[nth]}))"]
+        if kind:  # these are counted by a rule of their own, as this may not have been here for the others
+            seen, extra = things.pattern("e"), []
+            if re.search(r"\?(c|self)\b", " ".join(seen)):
+                raise Unread(match[0])
+            note = f"{reader.name()}-cast"
+            reader.out.append(rule(note, ["(happened (id ?event) (action cast) (player ?p) (object ?e))", *seen],
+                                   [f"(assert (note (name {note}) (data ?p ?event) (duration turn)))"], -9500))
+            sooner = [f"(note (name {note}) (data {var} ?sooner{i}{f'&:(> ?sooner{i} ?sooner{i - 1})' if i > 1 else ''}))"
+                      for i in range(1, ORDINALS[nth])]
+            before = (f"(not (note (name {note}) (data {var} ?)))" if not sooner else
+                      f"(test (= (length$ (find-all-facts ((?n note)) (and (eq ?n:name {note}) (eq (nth$ 1 ?n:data) {var})))) {len(sooner)}))")
+            extra = [before]
     elif when == " each turn":
         raise Unread(match[0])
     elif when:
         extra = ["(turn (active ?c))" if "your" in when else "(turn (active ~?c))"]
-    return Trigger([reader.me(), f"(happened (id ?event) (action cast{'|copy' if copies else ''}) (player {who}) (object ?e))",
+    return Trigger([reader.me(), f"(happened (id ?event) (action cast{'|copy' if copies else ''}) (player {who}) (object ?e){origin})",
                     *things.pattern("e"), *extra],
                    {"it": ("?e", Ref("?about", kind="stack-item")), "player": (var, ABOUT_PLAYER)})
 
@@ -1865,12 +2109,98 @@ def _scries(reader, match):
     return Trigger([reader.me(), f"(happened (id ?event) (action {match[1].replace(' or ', '|')}) (player ?c))"])
 
 
-@event(r"(a|one or more) (?:(.+) )?cards? leaves? your graveyard")
+def _printed(kind):
+    """The slot of a card that moved for "creature", "nonland" or "artifact and/or creature"."""
+    if not kind:
+        return ""
+    names = re.split(r" or | and/or ", kind.strip())
+    if len(names) == 1 and names[0].startswith("non") and names[0][3:].lower() in CARD_TYPES:
+        return f" (types $?printed&:(not (member$ {CARD_TYPES[names[0][3:].lower()]} ?printed)))"
+    if any(name.lower() not in CARD_TYPES for name in names):
+        raise Unread(kind)
+    return f" (types $? {'|'.join(CARD_TYPES[name.lower()] for name in names)} $?)"
+
+
+def _cards_move(reader, many, slots, **remembers):
+    """For each of the cards that move so, or for "one or more" the first of those that do together."""
+    first = [f"(not (happened (id ?sooner&:(< ?sooner ?event)) (was ~nil) {slots.replace('?printed', '?sooner-printed')}))"] if many.startswith("one") else []
+    return Trigger([reader.me(left=""), f"(happened (id ?event) (was ~nil) (object ?gone) {slots})", *first],
+                   {"card": ("?gone", ABOUT_CARD), **remembers} if not first else remembers)
+
+
+@event(r"(an?|one or more) (.+ )?cards? leaves? your graveyard")
 def _leaves_graveyard(reader, match):
-    if match[2]:
+    return _cards_move(reader, match[1], f"(from graveyard) (player ?c){_printed(match[2])}")
+
+
+@event(r"(an?|one or more) (.+ )?cards? (?:is|are) put into your graveyard from (anywhere|your library|anywhere other than the battlefield)")
+def _reaches_graveyard(reader, match):
+    origin = {"anywhere": "", "your library": " (from library)"}.get(match[3], " (from ~battlefield)")
+    return _cards_move(reader, match[1], f"(to graveyard) (player ?c){origin}{_printed(match[2])}")
+
+
+@event(r"(you|an opponent|a player) mills? (one or more) cards")
+def _mills(reader, match):
+    who, var = WHO[match[1]]
+    return Trigger([reader.me(), f"(happened (id ?event) (action mill) (player {who}))"], {"player": (var, ABOUT_PLAYER)})
+
+
+@event(r"(you|an opponent|a player) plays? a land")
+def _plays_land(reader, match):
+    who, var = WHO[match[1]]
+    return Trigger([reader.me(), f"(happened (id ?event) (action play-land) (player {who}) (object ?e))"],
+                   {"it": ("?e", ABOUT), "player": (var, ABOUT_PLAYER)})
+
+
+@event(r"(you|an opponent|a player) (shuffles?|searches|search|proliferates?|loses?) (?:(your|their) library|the game)|you (proliferate)")
+def _does(reader, match):
+    if match[4]:
+        return Trigger([reader.me(), "(happened (id ?event) (action proliferate) (player ?c))"])
+    who, var = WHO[match[1]]
+    deed = match[2][:3]
+    if deed == "pro" or (deed == "los") != match[0].endswith("the game"):
         raise Unread(match[0])
-    first = ["(not (happened (id ?sooner&:(< ?sooner ?event)) (from graveyard) (player ?c)))"] if match[1] != "a" else []
-    return Trigger([reader.me(left=""), "(happened (id ?event) (from graveyard) (player ?c))", *first])
+    action = {"shu": "shuffle", "sea": "search", "los": "lose-game"}[deed]
+    return Trigger([reader.me(), f"(happened (id ?event) (action {action}) (player {who}))"], {"player": (var, ABOUT_PLAYER)})
+
+
+@event(r"(you|an opponent|a player) activates? an ability that isn't a mana ability")
+def _uses_ability(reader, match):
+    who, var = WHO[match[1]]
+    return Trigger([reader.me(), f"(happened (id ?event) (action activate) (player {who}))"], {"player": (var, ABOUT_PLAYER)})
+
+
+@event(r"you (become the monarch|cycle a card|win a coin flip|lose a coin flip)")
+def _your_deed(reader, match):
+    did = {"become": "(action become-monarch)", "cycle": "(action activate) (ability cycling)", "win": "(action flip) (tag wins)",
+           "lose": "(action flip) (tag loses)"}[match[1].split()[0]]
+    return Trigger([reader.me(), f"(happened (id ?event) {did} (player ?c))"])
+
+
+@event(r"(~|an? .+) explores")
+def _explores(reader, match):
+    seen = [] if match[1] == "~" else _seen(reader, match[1])
+    one = "?self" if match[1] == "~" else "?e"
+    return Trigger([reader.me(left=""), f"(happened (id ?event) (action explore) (object {one}))", *seen], {"it": (one, ABOUT)})
+
+
+@event(r"(you|an opponent|a player) creates? (an?|one or more) (.*?)tokens?")
+def _makes_tokens(reader, match):
+    (who, var), things = WHO[match[1]], read_things(f"{match[3]}token")
+    made = "(action enter-battlefield) (was nil)"
+    first = [f"(test (not (any-factp ((?h happened) (?f permanent)) (and (eq ?h:action enter-battlefield) (eq ?h:was nil) (< ?h:id ?event) "
+             f"(eq ?h:player {var}) (eq ?f:id ?h:object) {things.query()}))))"] if match[2].startswith("one") else []
+    return Trigger([reader.me(), f"(happened (id ?event) {made} (object ?e) (player {who}))", *things.pattern("e"), *first],
+                   {"player": (var, ABOUT_PLAYER), **({"it": ("?e", ABOUT)} if not first else {})})
+
+
+@event(rf"(?:(you) put (an?|one or more) ({COUNTER}) counters? on|(an?|one or more) ({COUNTER}) counters? (?:is|are) put on) ((?:an?|another) .+)")
+def _counters_put(reader, match):
+    if (match[2] or match[4]) not in ("one or more",):
+        raise Unread(match[0])  # once for each counter
+    by = " (by ?c)" if match[1] else ""
+    return Trigger([reader.me(left=""), f"(happened (id ?event) (action add-counters) (object ?e){by} (counters $? {match[3] or match[5]} ?put&:(> ?put 0) $?))",
+                    *_seen(reader, match[6])], {"it": ("?e", ABOUT), "amount": ("?put", Amount("?about"))})
 
 
 @event(r"you attack with (\w+) or more creatures")
@@ -1883,6 +2213,14 @@ def _attack_with(reader, match):
 def _targeted(reader, match):
     return Trigger([reader.me(), f"(happened (id ?event) (action become-target) (object ?self) (by {'?p&~?c' if 'opponent' in match[0] else '?p'}))"],
                    {"it": ("?self", ABOUT)})
+
+
+@event(r"((?:an?|another) .+?) becomes the target of (a spell|a spell or ability)( you control| an opponent controls)?")
+def _others_targeted(reader, match):
+    by = {None: "?p", " you control": "?p&?c", " an opponent controls": "?p&~?c"}[match[3]]
+    spell = ["(stack-item (id ?aims) (card ~nil))"] if match[2] == "a spell" else []
+    return Trigger([reader.me(), f"(happened (id ?event) (action become-target) (object ?e) (source ?aims) (by {by}))", *_seen(reader, match[1]), *spell],
+                   {"it": ("?e", ABOUT), "player": ("?p", ABOUT_PLAYER)})
 
 
 @event(r"(you|an opponent|a player) draws? (a card|(?:your|their) (\w+) card each turn)")
@@ -1903,9 +2241,17 @@ def _life_changes(reader, match):
                    {"player": ("?c" if who == "?c" else "?p", ABOUT_PLAYER), "amount": ("?much", Amount("?about"))})
 
 
-@event(r"you discard a card")
+@event(r"(you|an opponent|a player) (?:cycles? or )?discards? (an?|one or more|another) (.+ )?cards?")
 def _discarded(reader, match):
-    return Trigger([reader.me(), "(happened (id ?event) (action move) (from hand) (to graveyard) (player ?c))"])
+    """Cycling a card discards it (rule 702.29d)."""
+    who, var = WHO[match[1]]
+    if match[2] == "one or more":  # of one player
+        who = who.replace("?p", "?p&~nil", 1)
+    found = _cards_move(reader, "a" if match[2] == "another" else match[2], f"(from hand) (to graveyard) (player {who}){_printed(match[3])}",
+                        player=(var, ABOUT_PLAYER))
+    if match[2] == "one or more":
+        found.lhs[-1] = found.lhs[-1].replace(who, var)
+    return found
 
 
 @event(r"(an opponent|a player) sacrifices (.+)")
