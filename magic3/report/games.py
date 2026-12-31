@@ -6,6 +6,7 @@ from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
 
 from ..engine.game import Game
+from ..bot.styles import bot_for
 from .pilot import KEEP_LANDS, Bystander, Pilot, is_land
 
 SEATS = 4
@@ -21,6 +22,8 @@ class Result:
     lands_played: list = field(default_factory=list)  # in total so far, from hand only
     lands_in_play: list = field(default_factory=list)
     commander_turn: int | None = None
+    out_on_turn: int | None = None  # the turn it didn't get to, because it had lost or the game was over
+    won: bool = False
     # On each of its turns:
     mana_spent: list = field(default_factory=list)
     mana_unused: list = field(default_factory=list)  # what untapped permanents could still make in the end step, and any lost
@@ -39,15 +42,34 @@ def categories(deck):
     return labels
 
 
-def play(deck, seed, turns=5, keep_lands=KEEP_LANDS):
-    return run(deck, seed, turns, keep_lands)[1]
+def play(deck, seed, turns=5, keep_lands=KEEP_LANDS, bots=False):
+    return run(deck, seed, turns, keep_lands, bots)[1]
 
 
-def run(deck, seed, turns=5, keep_lands=KEEP_LANDS):
+def seats(game, labels, keep_lands=KEEP_LANDS, bots=False, deck=None):
+    """Who makes each player's choices. The deck being measured has the first seat."""
+    if bots:
+        return [bot_for(deck or {}, game, player, labels, keep_lands=keep_lands) for player in range(SEATS)]
+    return [Pilot(game, labels, keep_lands=keep_lands), *[Bystander()] * (SEATS - 1)]
+
+
+def fill(result, turns):
+    """Completes the lists of a game that ended early. Totals stay as they were, and nothing happens on the missing turns."""
+    result.out_on_turn = len(result.lands_played) + 1
+    for _ in range(turns - len(result.lands_played)):
+        for total in (result.lands_played, result.lands_in_play):
+            total.append(total[-1] if total else 0)
+        for each, nothing in ((result.mana_spent, 0), (result.mana_unused, 0), (result.could_respond, False),
+                              (result.casts, []), (result.affordable, set())):
+            each.append(nothing)
+
+
+def run(deck, seed, turns=5, keep_lands=KEEP_LANDS, bots=False):
     """Plays until the end of the deck's turn number `turns`. Returns the game and its Result."""
     labels, result = categories(deck), Result()
     game = Game([deck] * SEATS, seed)
-    pilot, others = Pilot(game, labels, keep_lands=keep_lands), Bystander()
+    players = seats(game, labels, keep_lands, bots, deck)
+    pilot = players[0]
     played, mine = 0, None  # mine: the number of the turn it is taking, among all players' turns
 
     def hand():
@@ -80,26 +102,32 @@ def run(deck, seed, turns=5, keep_lands=KEEP_LANDS):
                 affordable |= pilot.affordable()
             elif state.step == "end":
                 left, respond = pilot.unused_mana(), pilot.could_respond()
-        picked = (pilot if decision.player == 0 else others).choose(decision)
+        if me.lost:
+            break
+        picked = players[decision.player].choose(decision)
         data = decision.options[picked].data or {}
         if decision.player == 0:
             if decision.kind == "mulligan" and not data["keep"]:
-                pilot.mulligans = result.mulligans = result.mulligans + 1
+                result.mulligans += 1
             played += data.get("action") == "play-land"
             if data.get("action") == "cast":
                 casts.append(labels[pilot._card(data["object"]).key][0])
                 if casts[-1] == "Commander" and result.commander_turn is None:
                     result.commander_turn = len(result.lands_played) + 1
         game.answer(decision.id, picked)
-    raise RuntimeError(f"The game with seed {seed} ended before turn {turns}.")
+    if not bots:
+        raise RuntimeError(f"The game with seed {seed} ended before turn {turns}.")
+    result.won = not me.lost
+    fill(result, turns)
+    return game, result
 
 
-def play_many(deck, seeds, turns=5, workers=1, keep_lands=KEEP_LANDS):
-    job = functools.partial(play, deck, turns=turns, keep_lands=keep_lands)
+def play_many(deck, seeds, turns=5, workers=1, keep_lands=KEEP_LANDS, bots=False):
+    job = functools.partial(play, deck, turns=turns, keep_lands=keep_lands, bots=bots)
     if workers == 1:
         return [job(seed) for seed in seeds]
     with ProcessPoolExecutor(workers) as pool:
-        return list(pool.map(job, seeds, chunksize=10))
+        return list(pool.map(job, seeds, chunksize=1 if bots else 10))
 
 
 def exact_share(wanted, cards, drawn, n):
@@ -146,5 +174,6 @@ def summarize(results):
         "mulligans": spread(r.mulligans for r in results),
         "hands": {name: hand(f"{name}_hand") for name in ("first", "kept", "last")},
         "last_hand_size": sum(len(r.last_hand) for r in results) / games,
+        "still_in": [share(lambda r: r.out_on_turn is None or r.out_on_turn > t + 1 or r.won) for t in turns],
         "commander_by": [share(lambda r: r.commander_turn is not None and r.commander_turn <= t + 1) for t in turns],
     }

@@ -16,6 +16,6 @@
 (defrule loot-exuberant-explorer-1-resolve
    (resolving (ability loot-exuberant-explorer-1) (controller ?c))
    =>
-   (assert (todo (action dig) (player ?c) (count 6) (types Creature) (to battlefield) (rest bottom)
+   (assert (todo (action dig) (player ?c) (reveals taken) (count 6) (types Creature) (to battlefield) (rest bottom)
                  (amount (length$ (find-all-facts ((?f permanent))
                     (and (eq ?f:controller ?c) (eq ?f:left FALSE) (member$ Land ?f:types))))))))

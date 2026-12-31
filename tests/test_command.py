@@ -51,13 +51,13 @@ class CommandTest(unittest.TestCase):
 
     def test_text_file_is_named_after_the_file(self):
         source, path = self.folder / "goyf.txt", self.folder / "out.json"
-        source.write_text("1 Tarmogoyf\n")
+        source.write_text("1 Tarmogoyf\n", encoding="utf-8")
         self.assertEqual(self.run_command(source, "-o", path)[0], 0)
-        self.assertEqual(json.loads(path.read_text())["name"], "goyf")
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["name"], "goyf")
 
     def test_problems_are_reported_without_writing_a_file(self):
         typo = self.folder / "typo.txt"
-        typo.write_text("1 Tarmogoyff\n")
+        typo.write_text("1 Tarmogoyff\n", encoding="utf-8")
         path = self.folder / "out.json"
         for source, message in ((typo, "did you mean Tarmogoyf?"),
                                 ("https://archidekt.com/decks/1", "Deck not found"),

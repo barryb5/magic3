@@ -17,6 +17,52 @@
    =>
    (assert (todo (action move) (object ?all) (to hand))))
 
+; === Akroma's Will ===
+; Choose one. If you control a commander as you cast this spell, you may choose both instead.
+; • Creatures you control gain flying, vigilance, and double strike until end of turn.
+; • Creatures you control gain lifelink, indestructible, and protection from each color until end of turn.
+
+(deffacts akromas-will
+   (modes (card akromas-will) (min 1) (max 1))
+   (mode (card akromas-will) (number 1) (text "Creatures you control gain flying, vigilance, and double strike until end of turn"))
+   (mode (card akromas-will) (number 2) (text "Creatures you control gain lifelink, indestructible, and protection from each color until end of turn")))
+
+(defrule akromas-will-1
+   ?action <- (action (action cast) (card akromas-will) (player ?c) (most nil))
+   (exists (permanent (id ?n) (commander ?n-commander) (controller ?n-controller) (left FALSE)) (test (and (eq ?n-controller ?c) (eq ?n-commander TRUE))))
+   =>
+   (modify ?action (most 2)))
+
+(defrule akromas-will-spell-mode-1
+   (declare (salience -1))
+   (resolving (ability spell) (card akromas-will) (modes $? 1 $?))
+   =>
+   (assert (todo (action then) (ability akromas-will-spell-mode-1))))
+
+(defrule akromas-will-spell-does-1
+   (declare (salience -1))
+   (resolving (ability akromas-will-spell-mode-1) (controller ?c) (timestamp ?t))
+   (permanent (id ?all) (controller ?all-controller) (types $?all-types) (left FALSE))
+   (test (and (eq ?all-controller ?c) (member$ Creature ?all-types)))
+   =>
+   (assert (effect (timestamp ?t) (duration turn) (affects ?all)
+                   (operations layer 6 add-keywords flying vigilance double-strike))))
+
+(defrule akromas-will-spell-mode-2
+   (declare (salience -2))
+   (resolving (ability spell) (card akromas-will) (modes $? 2 $?))
+   =>
+   (assert (todo (action then) (ability akromas-will-spell-mode-2))))
+
+(defrule akromas-will-spell-does-2
+   (declare (salience -1))
+   (resolving (ability akromas-will-spell-mode-2) (controller ?c) (timestamp ?t))
+   (permanent (id ?all) (controller ?all-controller) (types $?all-types) (left FALSE))
+   (test (and (eq ?all-controller ?c) (member$ Creature ?all-types)))
+   =>
+   (assert (effect (timestamp ?t) (duration turn) (affects ?all)
+                   (operations layer 6 add-keywords lifelink indestructible protection-from-W protection-from-U protection-from-B protection-from-R protection-from-G))))
+
 ; === Ancient Tomb ===
 ; {T}: Add {C}{C}. This land deals 2 damage to you.
 
@@ -242,11 +288,11 @@
    (assert (trigger-pending (ability beastmaster-ascension-1) (source ?self) (controller ?c) (event ?event))))
 
 (defrule beastmaster-ascension-2
-   (logical (permanent (id ?self) (card beastmaster-ascension) (controller ?c) (timestamp ?t) (left FALSE))
+   (logical (permanent (id ?self) (prints beastmaster-ascension) (controller ?c) (timestamp ?t) (left FALSE))
             (permanent (id ?self) (counters $?had))
             (test (>= (counter-count quest ?had) 7)))
    =>
-   (assert (effect (source ?self) (timestamp ?t) (duration source) (affects controller you types Creature)
+   (assert (effect (source ?self) (timestamp ?t) (duration source) (printed TRUE) (affects controller you types Creature)
                    (operations layer 7c power 5 toughness 5))))
 
 ; === Black Panther, Hope Enduring ===
@@ -316,10 +362,10 @@
    (grants (card body-of-knowledge) (what hand-size) (amount 1)))
 
 (defrule body-of-knowledge-1
-   (logical (permanent (id ?self) (card body-of-knowledge) (controller ?c) (timestamp ?t) (left FALSE))
+   (logical (permanent (id ?self) (prints body-of-knowledge) (controller ?c) (timestamp ?t) (left FALSE))
             (player (id ?c) (hand ?hand)))
    =>
-   (assert (effect (source ?self) (timestamp ?t) (duration source) (affects ?self)
+   (assert (effect (source ?self) (timestamp ?t) (duration source) (printed TRUE) (affects ?self)
                    (operations layer 7a add-power ?hand add-toughness ?hand))))
 
 (defrule body-of-knowledge-2-does-1
@@ -518,6 +564,9 @@
 ; === Command Tower ===
 ; {T}: Add one mana of any color in your commander's color identity.
 
+(deffacts command-tower
+   (could-produce (card command-tower) (identity TRUE)))
+
 (defrule command-tower-1
    (choosing (player ?c))
    (permanent (id ?self) (card command-tower) (controller ?c) (left FALSE))
@@ -689,7 +738,7 @@
    (permanent (id ?all) (types $?all-types) (left FALSE))
    (test (member$ Creature ?all-types))
    =>
-   (assert (todo (action destroy) (object ?all))))
+   (assert (todo (action destroy) (regenerate FALSE) (object ?all))))
 
 ; === Demonic Tutor ===
 ; Search your library for a card, put that card into your hand, then shuffle.
@@ -719,15 +768,15 @@
 ; Creatures your opponents control get -2/-2.
 
 (defrule elesh-norn-grand-cenobite-1
-   (logical (permanent (id ?self) (card elesh-norn-grand-cenobite) (controller ?c) (timestamp ?t) (left FALSE)))
+   (logical (permanent (id ?self) (prints elesh-norn-grand-cenobite) (controller ?c) (timestamp ?t) (left FALSE)))
    =>
-   (assert (effect (source ?self) (timestamp ?t) (duration source) (affects controller you other TRUE types Creature)
+   (assert (effect (source ?self) (timestamp ?t) (duration source) (printed TRUE) (affects controller you other TRUE types Creature)
                    (operations layer 7c power 2 toughness 2))))
 
 (defrule elesh-norn-grand-cenobite-2
-   (logical (permanent (id ?self) (card elesh-norn-grand-cenobite) (controller ?c) (timestamp ?t) (left FALSE)))
+   (logical (permanent (id ?self) (prints elesh-norn-grand-cenobite) (controller ?c) (timestamp ?t) (left FALSE)))
    =>
-   (assert (effect (source ?self) (timestamp ?t) (duration source) (affects controller opponent types Creature)
+   (assert (effect (source ?self) (timestamp ?t) (duration source) (printed TRUE) (affects controller opponent types Creature)
                    (operations layer 7c power -2 toughness -2))))
 
 ; === Elvish Archdruid ===
@@ -735,9 +784,9 @@
 ; {T}: Add {G} for each Elf you control.
 
 (defrule elvish-archdruid-1
-   (logical (permanent (id ?self) (card elvish-archdruid) (controller ?c) (timestamp ?t) (left FALSE)))
+   (logical (permanent (id ?self) (prints elvish-archdruid) (controller ?c) (timestamp ?t) (left FALSE)))
    =>
-   (assert (effect (source ?self) (timestamp ?t) (duration source) (affects controller you other TRUE types Creature subtypes Elf)
+   (assert (effect (source ?self) (timestamp ?t) (duration source) (printed TRUE) (affects controller you other TRUE types Creature subtypes Elf)
                    (operations layer 7c power 1 toughness 1))))
 
 (defrule elvish-archdruid-2
@@ -1124,9 +1173,9 @@
    (assert (trigger-pending (ability garruks-uprising-1) (source ?self) (controller ?c) (event ?event))))
 
 (defrule garruks-uprising-2
-   (logical (permanent (id ?self) (card garruks-uprising) (controller ?c) (timestamp ?t) (left FALSE)))
+   (logical (permanent (id ?self) (prints garruks-uprising) (controller ?c) (timestamp ?t) (left FALSE)))
    =>
-   (assert (effect (source ?self) (timestamp ?t) (duration source) (affects controller you types Creature)
+   (assert (effect (source ?self) (timestamp ?t) (duration source) (printed TRUE) (affects controller you types Creature)
                    (operations layer 6 add-keywords trample))))
 
 (defrule garruks-uprising-3-does-1
@@ -1310,6 +1359,53 @@
 
 ; === Island ===
 ; ({T}: Add {U}.)
+
+; === Jadzia Dax, Living Legacy ===
+; At the beginning of your first main phase, put a +1/+1 counter on Jadzia Dax, then add an amount of {G} equal to the number of counters on her.
+; Transfer Symbiont — {2}{G}, Discard this card: Put two +1/+1 counters on target creature.
+
+(deffacts jadzia-dax-living-legacy
+   (needs-target (ability jadzia-dax-living-legacy-2) (slot 1) (min 1) (max 1))
+   (hand-ability (card jadzia-dax-living-legacy) (does jadzia-dax-living-legacy-2) (cost 2 G)))
+
+(defrule jadzia-dax-living-legacy-1-does-1
+   (declare (salience -1))
+   (resolving (ability jadzia-dax-living-legacy-1) (source ?self))
+   =>
+   (assert (todo (action add-counters) (object ?self) (counters +1/+1 1))))
+
+(defrule jadzia-dax-living-legacy-1-does-2
+   (declare (salience -2))
+   (resolving (ability jadzia-dax-living-legacy-1))
+   =>
+   (assert (todo (action then) (ability jadzia-dax-living-legacy-1-step-2))))
+
+(defrule jadzia-dax-living-legacy-1-does-3
+   (declare (salience -1))
+   (resolving (ability jadzia-dax-living-legacy-1-step-2) (controller ?c) (source ?self))
+   (permanent (id ?self) (counters $?all-counters))
+   =>
+   (assert (todo (action add-mana) (player ?c) (mana (mana-list G (all-counters ?all-counters))))))
+
+(defrule jadzia-dax-living-legacy-1-trigger
+   (permanent (id ?self) (card jadzia-dax-living-legacy) (controller ?c) (left FALSE))
+   (happened (id ?event) (action begin-step) (step main-1) (player ?c))
+   =>
+   (assert (trigger-pending (ability jadzia-dax-living-legacy-1) (source ?self) (controller ?c) (event ?event))))
+
+(defrule jadzia-dax-living-legacy-2-target-1-0
+   (picking (id ?id) (ability jadzia-dax-living-legacy-2))
+   (permanent (id ?p) (types $?p-types) (left FALSE))
+   (test (member$ Creature ?p-types))
+   =>
+   (assert (may-pick (for ?id) (slot 1) (object ?p))))
+
+(defrule jadzia-dax-living-legacy-2-does-1
+   (declare (salience -1))
+   (resolving (ability jadzia-dax-living-legacy-2))
+   (target (slot 1) (object ?t1&~nil))
+   =>
+   (assert (todo (action add-counters) (object ?t1) (counters +1/+1 2))))
 
 ; === Jwari Disruption ===
 ; Counter target spell unless its controller pays {1}.
@@ -1550,11 +1646,11 @@
 ; Whenever a creature you control deals combat damage to a player, draw a card.
 
 (defrule ohran-frostfang-1
-   (logical (permanent (id ?self) (card ohran-frostfang) (controller ?c) (timestamp ?t) (left FALSE))
+   (logical (permanent (id ?self) (prints ohran-frostfang) (controller ?c) (timestamp ?t) (left FALSE))
             (permanent (id ?q) (attacking ?q-attacking) (controller ?q-controller) (types $?q-types) (left FALSE))
             (test (and (eq ?q-controller ?c) (neq ?q-attacking nil) (member$ Creature ?q-types))))
    =>
-   (assert (effect (source ?self) (timestamp ?t) (duration source) (affects ?q)
+   (assert (effect (source ?self) (timestamp ?t) (duration source) (printed TRUE) (affects ?q)
                    (operations layer 6 add-keywords deathtouch))))
 
 (defrule ohran-frostfang-2-does-1
@@ -2003,7 +2099,7 @@
    (declare (salience -1))
    (resolving (ability shigeki-jukai-visionary-1) (controller ?c))
    =>
-   (assert (todo (action dig) (player ?c) (count 4) (types Land) (least 0) (most 1) (to battlefield) (tapped TRUE) (rest graveyard))))
+   (assert (todo (action dig) (player ?c) (count 4) (types Land) (least 0) (most 1) (to battlefield) (tapped TRUE) (rest graveyard) (reveals all))))
 
 (defrule shigeki-jukai-visionary-1
    (choosing (player ?c))
@@ -2203,11 +2299,11 @@
    (assert (trigger-pending (ability sphere-grid-1) (source ?self) (controller ?c) (event ?event) (about ?e))))
 
 (defrule sphere-grid-2
-   (logical (permanent (id ?self) (card sphere-grid) (controller ?c) (timestamp ?t) (left FALSE))
+   (logical (permanent (id ?self) (prints sphere-grid) (controller ?c) (timestamp ?t) (left FALSE))
             (permanent (id ?q) (controller ?q-controller) (counters $?q-counters) (types $?q-types) (left FALSE))
             (test (and (> (counter-count +1/+1 ?q-counters) 0) (eq ?q-controller ?c) (member$ Creature ?q-types))))
    =>
-   (assert (effect (source ?self) (timestamp ?t) (duration source) (affects ?q)
+   (assert (effect (source ?self) (timestamp ?t) (duration source) (printed TRUE) (affects ?q)
                    (operations layer 6 add-keywords reach trample))))
 
 ; === Sungrass Prairie ===
@@ -2344,6 +2440,32 @@
    =>
    (assert (action (player ?c) (object ?self) (card temple-of-the-false-god) (action mana) (tap TRUE) (adds CC))))
 
+; === The Unagi of Kyoshi Island ===
+; Flash
+; Ward—Waterbend {4}. (Whenever this creature becomes the target of a spell or ability an opponent controls, counter it unless that player pays {4}. They can tap their artifacts and creatures to help. Each one pays for {1}.)
+; Whenever an opponent draws their second card each turn, you draw two cards.
+
+(deffacts the-unagi-of-kyoshi-island
+   (ward (keyword ward-the-unagi-of-kyoshi-island-1) (cost 4) (waterbend TRUE) (reason "Ward: waterbend {4}.")))
+
+(defrule the-unagi-of-kyoshi-island-2
+   (logical (permanent (id ?self) (prints the-unagi-of-kyoshi-island) (controller ?c) (timestamp ?t) (left FALSE)))
+   =>
+   (assert (effect (source ?self) (timestamp ?t) (duration source) (printed TRUE) (affects ?self)
+                   (operations layer 6 add-keywords ward-the-unagi-of-kyoshi-island-1))))
+
+(defrule the-unagi-of-kyoshi-island-3-does-1
+   (declare (salience -1))
+   (resolving (ability the-unagi-of-kyoshi-island-3) (controller ?c))
+   =>
+   (assert (todo (action draw) (player ?c) (count 2))))
+
+(defrule the-unagi-of-kyoshi-island-3-trigger
+   (permanent (id ?self) (card the-unagi-of-kyoshi-island) (controller ?c) (left FALSE))
+   (happened (id ?event) (action draw-card) (player ?p&~?c) (nth 2))
+   =>
+   (assert (trigger-pending (ability the-unagi-of-kyoshi-island-3) (source ?self) (controller ?c) (event ?event))))
+
 ; === Tireless Tracker ===
 ; Landfall — Whenever a land you control enters, investigate. (Create a Clue token. It's an artifact with "{2}, Sacrifice this token: Draw a card.")
 ; Whenever you sacrifice a Clue, put a +1/+1 counter on this creature.
@@ -2387,9 +2509,9 @@
    (cant-be-countered (card toski-bearer-of-secrets)))
 
 (defrule toski-bearer-of-secrets-1
-   (logical (permanent (id ?self) (card toski-bearer-of-secrets) (controller ?c) (timestamp ?t) (left FALSE)))
+   (logical (permanent (id ?self) (prints toski-bearer-of-secrets) (controller ?c) (timestamp ?t) (left FALSE)))
    =>
-   (assert (effect (source ?self) (timestamp ?t) (duration source) (affects ?self)
+   (assert (effect (source ?self) (timestamp ?t) (duration source) (printed TRUE) (affects ?self)
                    (operations layer 6 add-keywords attacks-if-able))))
 
 (defrule toski-bearer-of-secrets-2-does-1
@@ -2405,6 +2527,41 @@
    (test (and (eq ?e-controller ?c) (member$ Creature ?e-types)))
    =>
    (assert (trigger-pending (ability toski-bearer-of-secrets-2) (source ?self) (controller ?c) (event ?event))))
+
+; === Ultimate Magic: Holy ===
+; Permanents you control gain indestructible until end of turn. If this spell was cast from exile, prevent all damage that would be dealt to you this turn.
+; Foretell {2}{W} (During your turn, you may pay {2} and exile this card from your hand face down. Cast it on a later turn for its foretell cost.)
+
+(deffacts ultimate-magic-holy
+   (foretell (card ultimate-magic-holy) (cost 2 W)))
+
+(defrule ultimate-magic-holy-spell-does-1
+   (declare (salience -1))
+   (resolving (ability spell) (card ultimate-magic-holy) (controller ?c) (timestamp ?t))
+   (permanent (id ?all) (controller ?all-controller) (left FALSE))
+   (test (eq ?all-controller ?c))
+   =>
+   (assert (effect (timestamp ?t) (duration turn) (affects ?all)
+                   (operations layer 6 add-keywords indestructible))))
+
+(defrule ultimate-magic-holy-spell-does-2
+   (declare (salience -2))
+   (resolving (ability spell) (card ultimate-magic-holy))
+   =>
+   (assert (todo (action then) (ability ultimate-magic-holy-spell-step-3))))
+
+(defrule ultimate-magic-holy-spell-does-3
+   (declare (salience -1))
+   (resolving (ability ultimate-magic-holy-spell-step-3))
+   (resolving (from exile))
+   =>
+   (assert (todo (action then) (ability ultimate-magic-holy-spell-step-2))))
+
+(defrule ultimate-magic-holy-spell-does-4
+   (declare (salience -1))
+   (resolving (ability ultimate-magic-holy-spell-step-2) (controller ?c))
+   =>
+   (assert (prevention (duration turn) (to-player ?c))))
 
 ; === Vampiric Tutor ===
 ; Search your library for a card, then shuffle and put that card on top. You lose 2 life.
@@ -2573,7 +2730,7 @@
    (not (note (name used-this-turn) (source ?self) (data welcoming-vampire-1)))
    =>
    (assert (note (name used-this-turn) (source ?self) (data welcoming-vampire-1) (duration turn)))
-   (assert (trigger-pending (ability welcoming-vampire-1) (source ?self) (controller ?c) (event ?event))))
+   (assert (trigger-pending (ability welcoming-vampire-1) (source ?self) (controller ?c) (event ?event) (single TRUE))))
 
 ; === Witch's Clinic ===
 ; {T}: Add {C}.

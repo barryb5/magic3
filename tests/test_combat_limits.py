@@ -5,8 +5,11 @@ import time
 import unittest
 
 from magic3.engine.combat import Plan
+from magic3.engine.game import Game
+from magic3.engine.rules import ClipsRules
 from tests.test_combat import CombatCase, attack, block, fight
 from tests.test_engine import card, new_game, run
+from tests.test_parser import deck, parse
 
 GOAD = """
 (defrule test-goad
@@ -172,15 +175,19 @@ class ForcedTest(LimitCase):
 class PlanTest(unittest.TestCase):
     """Compares what a player is offered with a list of every legal declaration, on random small boards."""
 
-    def legal(self, options, obeys, limits):
+    def legal(self, options, obeys, limits, groups=(), many=None):
         """Every declaration that breaks no limit and meets the most requirements, worked out the long way."""
         by_creature = {}
         for o in options:
-            by_creature.setdefault(o["object"], [None]).append(o["id"])
+            by_creature.setdefault(o["object"], []).append(o["id"])
         attacker = {o["id"]: o["attacker"] for o in options}
+        ways = [[pick for n in range((many or {}).get(creature, 1) + 1) for pick in itertools.combinations(ids, n)] for creature, ids in by_creature.items()]
         found = []
-        for choice in itertools.product(*by_creature.values()):
-            used = {id for id in choice if id is not None}
+        for choice in itertools.product(*ways):
+            used = {id for pick in choice for id in pick}
+            if any(len({options[g["option"]]["object"] for g in groups if g["group"] == group["group"] and g["option"] in used}) > group["most"]
+                   for group in groups):
+                continue
             counts = {}
             for id in used:
                 counts[attacker[id]] = counts.get(attacker[id], 0) + 1
@@ -192,8 +199,22 @@ class PlanTest(unittest.TestCase):
         return {used for n, used in found if n == most}
 
     def test_offers_exactly_the_legal_declarations(self):
-        r = random.Random(1)
-        for _ in range(400):
+        self.compare(random.Random(1), 400)
+
+    def test_with_limits_on_a_group_and_creatures_that_block_several(self):
+        self.compare(random.Random(2), 400, more=True)
+
+    def test_a_crowd_that_can_block_any_number_is_planned_quickly(self):
+        options = [{"id": 10 * b + a, "object": 100 + b, "attacker": a + 1} for b in range(12) for a in range(10)]
+        obeys = [{"option": o["id"], "requirement": "blocks", "object": o["object"]} for o in options]
+        groups = [{"option": o["id"], "group": "all", "most": 8} for o in options]
+        for menace in (3, 9):
+            start = time.perf_counter()
+            Plan(options, obeys, [{"attacker": a + 1, "least": 2} for a in range(menace)], groups, {100 + b: 99 for b in range(12)}).allowed(options)
+            self.assertLess(time.perf_counter() - start, 5)
+
+    def compare(self, r, games, more=False):
+        for _ in range(games):
             attackers, blockers = range(1, r.randint(2, 4)), range(11, 11 + r.randint(1, 4))
             pairs = [(b, a) for b in blockers for a in attackers if r.random() < .8]
             options = [{"id": n, "object": b, "attacker": a} for n, (b, a) in enumerate(pairs)]
@@ -207,24 +228,142 @@ class PlanTest(unittest.TestCase):
                     obeys.append({"option": o["id"], "requirement": "must-be-blocked", "object": 1})
                 if o["attacker"] == 2:
                     obeys.append({"option": o["id"], "requirement": "lure", "object": o["object"], "source": 2})
-            legal = self.legal(options, obeys, limits)
+            groups, many = [], {}
+            if more:
+                for name in "ab"[:r.randint(0, 2)]:
+                    most = r.randint(0, 2)
+                    groups += [{"option": o["id"], "group": name, "most": most} for o in options if name == "a" or o["attacker"] == 1]
+                many = {b: r.choice([1, 2, 99]) for b in blockers}
+            legal = self.legal(options, obeys, limits, groups, many)
             reached = set()
 
             def explore(picked):
-                plan = Plan(options, obeys, limits)
+                plan = Plan(options, obeys, limits, groups, many)
                 left = list(options)
                 for id in picked:
                     plan.add(options[id])
-                    left = [o for o in left if o["object"] != options[id]["object"]]
+                    left = plan.still(left, options[id])
                 if plan.may_stop():
                     reached.add(frozenset(picked))
                 offered = plan.allowed(left)
                 self.assertTrue(offered or plan.may_stop(), "a player was left with nothing legal")
                 for o in offered:
-                    if o["object"] > max([options[id]["object"] for id in picked], default=0):  # each set once
+                    if o["id"] > max(picked, default=-1):  # each set once
                         explore([*picked, o["id"]])
             explore([])
             self.assertEqual(reached, legal)
+
+
+class GroupLimitTest(LimitCase):
+    """Limits on how many creatures attack or block together."""
+
+    def rule(self, text, player=1, players=2):
+        """A game in which this player has an enchantment that says this."""
+        data = card("Tester", "Enchantment", "{W}", text)
+        self.assertEqual(parse(text, "Enchantment").problems, [])
+        decks = [deck(tester=data)] * players
+        self.game = Game(decks, rules=ClipsRules(decks, extra=GOAD))
+        return self.game.state.add_card(player, "tester", data, "battlefield")
+
+    def test_508_1c_no_more_than_two_can_attack_you(self):
+        self.rule("No more than two creatures can attack you each combat.")
+        bears = [self.creature(0, 2, 2) for _ in range(3)]
+        asked = fight(self.game, attack(bears[0]), attack(bears[2]))
+        self.assertEqual([len(self.options(asked, "attack", n)) for n in range(2)], [4, 3])
+        self.assertEqual((sum(d.kind == "attack" for d in asked), self.life()), (2, [40, 36]))
+
+    def test_others_may_still_be_attacked(self):
+        self.rule("No more than one creature can attack you each combat.", players=3)
+        bears = [self.creature(0, 2, 2) for _ in range(3)]
+        fight(self.game, attack(bears[0], 1), attack(bears[1], 2), attack(bears[2], 2))
+        self.assertEqual(self.life(), [40, 38, 36])
+
+    def test_no_more_than_one_can_attack_or_block_at_all(self):
+        self.rule("No more than one creature can attack each combat.\nNo more than one creature can block each combat.", player=0, players=3)
+        bears, walls = [self.creature(0, 5, 5) for _ in range(2)], [self.creature(1, 0, 4) for _ in range(2)]
+        asked = fight(self.game, attack(bears[1], 1), block(walls[0], bears[1]))
+        self.assertEqual([sum(d.kind == kind for d in asked) for kind in ("attack", "block")], [1, 1])
+
+    def test_the_blocks_of_every_player_count_together(self):
+        self.rule("No more than one creature can block each combat.", players=3)
+        bears, walls = [self.creature(0, 2, 2) for _ in range(2)], [self.creature(p, 0, 4) for p in (1, 2)]
+        fight(self.game, attack(bears[0], 1), attack(bears[1], 2), block(walls[0], bears[0]))
+        self.assertEqual(self.life(), [40, 40, 38])
+
+    def test_508_1d_goaded_creatures_fill_the_places(self):
+        self.rule("No more than one creature can attack each combat.")
+        free, goaded = self.creature(0, 2, 2), self.creature(0, 3, 3)
+        self.goad(goaded, by=1)
+        asked = fight(self.game, attack(goaded))
+        self.assertEqual(self.options(asked, "attack"), [f"plain 3/3 {attack(goaded)}"])
+
+    def test_wordings(self):
+        for text in ("No more than two creatures can attack you or planeswalkers you control each combat.", "No more than one creature can attack each combat.",
+                     "~ can block an additional creature each combat.", "Each creature you control can block an additional creature each combat.",
+                     "Creatures you control can block any number of creatures.", "~ can block any number of creatures each combat.",
+                     "~ can block an additional two creatures each combat."):
+            self.assertEqual(parse(text.replace("~", "Tester")).problems, [], text)
+        for text in ("Target creature can block an additional creature this turn.", "Creatures you control can block any number of creatures this turn."):
+            self.assertEqual(parse(text, "Instant").problems, [], text)
+        self.assertNotEqual(parse("No more than two creatures can dance each combat.").problems, [])
+
+
+class BlockSeveralTest(LimitCase):
+    def test_509_1b_one_additional_creature(self):
+        bears, wall = [self.creature(0, 2, 2) for _ in range(3)], self.creature(1, 0, 9, "Blocks more 1")
+        asked = fight(self.game, *map(attack, bears), block(wall, bears[0]), block(wall, bears[2]))
+        self.assertEqual([len(self.options(asked, "block", n)) for n in range(2)], [4, 3])
+        self.assertEqual((sum(d.kind == "block" for d in asked), self.life()[1], wall.damage), (2, 38, 4))
+
+    def test_two_such_effects_add_up(self):
+        bears, wall = [self.creature(0, 2, 2) for _ in range(3)], self.creature(1, 0, 9, "Blocks more 1")
+        self.game.board.post("effect", affects=[wall.id], operations={"6": {"add-keywords": ["blocks-more-1"]}}, timestamp=9, duration="always")
+        fight(self.game, *map(attack, bears), *(block(wall, b) for b in bears))
+        self.assertEqual(self.life()[1], 40)
+
+    def test_any_number(self):
+        bears, wall = [self.creature(0, 1, 1) for _ in range(5)], self.creature(1, 0, 9, "Blocks more 99")
+        fight(self.game, *map(attack, bears), *(block(wall, b) for b in bears))
+        self.assertEqual((self.life()[1], wall.damage), (40, 5))
+
+    def test_510_1d_it_divides_its_damage(self):
+        bears, wall = [self.creature(0, 1, 3) for _ in range(2)], self.creature(1, 5, 9, "Blocks more 1")
+        asked = fight(self.game, *map(attack, bears), block(wall, bears[0]), block(wall, bears[1]), "3 to")
+        self.assertEqual([d.player for d in asked if d.kind == "assign"], [1])
+        self.assertEqual((self.alive(*bears), bears[1].damage), ([False, True], 2))
+
+    def test_all_of_it_goes_to_the_one_that_is_left(self):
+        bears, wall = [self.creature(0, 1, 5) for _ in range(2)], self.creature(1, 4, 9, "Blocks more 1")
+        self.creature(0, 1, 1, "First strike")
+        asked = fight(self.game, *map(attack, bears), block(wall, bears[0]), block(wall, bears[1]), "0 to")
+        self.assertEqual([b.damage for b in bears], [0, 4])
+
+    def test_it_deals_damage_once_with_first_strike(self):
+        bears, wall = [self.creature(0, 1, 5) for _ in range(2)], self.creature(1, 4, 9, "First strike", "Blocks more 1")
+        fight(self.game, *map(attack, bears), block(wall, bears[0]), block(wall, bears[1]), "2 to")
+        self.assertEqual([b.damage for b in bears], [2, 2])
+
+    def test_menace_still_needs_two_creatures(self):
+        thug, bear, wall = self.creature(0, 2, 2, "Menace"), self.creature(0, 2, 2), self.creature(1, 0, 9, "Blocks more 1")
+        asked = fight(self.game, attack(thug), attack(bear), block(wall, bear))
+        self.assertEqual(self.options(asked, "block"), [f"blocks-more-1 0/9 {block(wall, bear)}".replace("blocks-more-1", "Blocks more 1"), "Done"])
+
+    def test_the_number_of_creatures_it_blocks(self):
+        data = card("Tester", "Creature", "{W}", "Tester can block any number of creatures.\n"
+                    "Whenever Tester blocks, it gets +1/+1 until end of turn for each creature it's blocking.", pt=(3, 3))
+        self.game = Game([deck(tester=data)] * 2)
+        wall = self.game.state.add_card(1, "tester", data, "battlefield")
+        bears = [self.creature(0, 1, 9) for _ in range(2)]
+        fight(self.game, *map(attack, bears), block(wall, bears[0]), block(wall, bears[1]), "0 to")
+        self.assertEqual((self.game.look(wall)["power"], bears[1].damage), (5, 5))
+
+    def test_509_3a_blocking_two_triggers_once(self):
+        data = card("Tester", "Creature", "{W}", "Tester can block an additional creature each combat.\nWhenever Tester blocks, you gain 1 life.", pt=(0, 9))
+        self.game = Game([deck(tester=data)] * 2)
+        wall = self.game.state.add_card(1, "tester", data, "battlefield")
+        bears = [self.creature(0, 2, 2) for _ in range(2)]
+        fight(self.game, *map(attack, bears), block(wall, bears[0]), block(wall, bears[1]))
+        self.assertEqual(self.life()[1], 41)
 
 
 class GoadTest(LimitCase):

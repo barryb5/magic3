@@ -6,9 +6,9 @@
 
 ; Islandwalk is in 3-keywords.clp.
 (defrule stormtide-leviathan-islands
-   (logical (permanent (id ?p) (card stormtide-leviathan) (timestamp ?t) (left FALSE)))
+   (logical (permanent (id ?p) (prints stormtide-leviathan) (timestamp ?t) (left FALSE)))
    =>
-   (assert (effect (source ?p) (timestamp ?t) (duration source) (affects types Land)
+   (assert (effect (source ?p) (timestamp ?t) (duration source) (printed TRUE) (affects types Land)
                    (operations layer 4 add-subtypes Island))))
 
 (defrule stormtide-leviathan-cant-attack

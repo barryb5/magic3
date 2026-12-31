@@ -17,6 +17,7 @@ def plan_payment(cost, pool, sources):
     plain = [[(None, [mana])] for mana in pool]
     filters = []  # lands with an ability that costs mana, as (choices that are free, choices that aren't)
     for abilities in sources.values():
+        abilities = sorted(abilities, key=lambda ability: not _helps(ability))
         choices = [(ability, mana) for ability in abilities for mana in ability["adds"]]
         free = [c for c in choices if not c[0].get("cost")]
         costed = [c for c in choices if c[0].get("cost")]
@@ -33,6 +34,12 @@ def plan_payment(cost, pool, sources):
                      for ability, mana, _, name in reversed(plan) if ability]
             return {"steps": steps, "spend": spent_on(None)}
     return None
+
+
+def _helps(ability):
+    """Whether its mana is only for spells such as this one and does something for them, as "that spell can't be countered".
+    The player can't tap it for that beforehand, so it is used whenever it can be."""
+    return "only" in ability and "rider" in ability
 
 
 def _needs(cost, payer):
@@ -59,7 +66,9 @@ def _solve(need, plain, filters, unused, failed):
     state = (frozenset((+need).items()), unused)
     if state in failed:
         return None
-    choices = sorted(plain + [filters[i][0] for i in unused if filters[i][0]], key=len)  # least flexible first
+    # Mana that does something for this spell first, then the least flexible, and lands that make extra mana last.
+    choices = sorted(plain + [filters[i][0] for i in unused if filters[i][0]],
+                     key=lambda choice: (not any(ability and _helps(ability) for ability, _ in choice), len(choice), any(ability and "bonuses" in ability for ability, _ in choice)))
     if (plan := _search(choices, 0, need, set())) is not None:
         return plan
     for i in sorted(unused):

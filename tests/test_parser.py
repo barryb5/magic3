@@ -11,7 +11,7 @@ from magic3.parser.__main__ import readings, split_readings
 from tests.test_engine import REAL_DECK, card, names, run
 
 FIXTURE = Path(__file__).parent / "fixtures" / "parser_cards.json"
-CARDS = {card_key(c["name"]): c for c in json.loads(FIXTURE.read_text())}
+CARDS = {card_key(c["name"]): c for c in json.loads(FIXTURE.read_text(encoding="utf-8"))}
 CARDS |= {"forest": card("Forest", "Land", supertypes=["Basic"], subtypes=["Forest"], text="({T}: Add {G}.)"),
           "bear": card("Bear", "Creature", "{1}{G}", pt=(2, 2), subtypes=["Bear"])}
 
@@ -208,8 +208,9 @@ class SpellTest(ParserGame):
         self.game.expire("turn")
         self.assertEqual(self.game._allowances(0).get("lands"), None)
 
-    def test_regeneration_is_not_built_so_this_changes_nothing(self):
-        self.put("bear"), self.put("bear", 1)
+    def test_701_19c_no_shield_stops_this(self):
+        self.do({"action": "regenerate", "object": self.put("bear").id})
+        self.put("bear", 1)
         self.cast("damnation", "BBBB")
         self.assertEqual(names(self.game, "battlefield"), [])
 
@@ -459,7 +460,8 @@ class StrictTest(unittest.TestCase):
         self.assertTrue(self.problems("When this creature enters, draw X cards."))
 
     def test_an_ability_in_quotes(self):
-        self.assertTrue(self.problems('Creatures you control have "{T}: Draw a card."'))
+        self.assertEqual(self.problems('Creatures you control have "{T}: Draw a card."'), [])
+        self.assertTrue(self.problems('Creatures you control have "{T}: Draw a purple card."'))
 
     def test_a_pronoun_with_nothing_to_refer_to(self):
         self.assertTrue(self.problems("Destroy it.", "Sorcery"))
@@ -475,9 +477,9 @@ class StrictTest(unittest.TestCase):
 
 class CoverageTest(unittest.TestCase):
     def test_hand_written_rules_come_before_the_parser(self):
-        data = {**card("Gyre Sage", "Creature", "{1}{G}", "Draw a card.")}
-        found = coverage({"cards": {"gyre-sage": data}})
-        self.assertEqual(found["outdated"], ["Gyre Sage"])  # its rule file was written for other text
+        data = {**card("Inspiring Call", "Instant", "{2}{G}", "Draw a card.")}
+        found = coverage({"cards": {"inspiring-call": data}})
+        self.assertEqual(found["outdated"], ["Inspiring Call"])  # its rule file was written for other text
 
     def test_parsed_cards_are_covered(self):
         small = {"cards": {"sol-ring": CARDS["sol-ring"], "coat-of-arms": CARDS["coat-of-arms"]}}
@@ -490,11 +492,11 @@ class CoverageTest(unittest.TestCase):
 
     def test_the_report_names_the_clauses_that_failed(self):
         small = {"cards": {"sol-ring": CARDS["sol-ring"], "coat-of-arms": CARDS["coat-of-arms"],
-                           "gyre-sage": card("Gyre Sage", "Creature", "{1}{G}", "Draw a card.")}}
+                           "inspiring-call": card("Inspiring Call", "Instant", "{2}{G}", "Draw a card.")}}
         text = "\n".join(describe_coverage(small))
         self.assertIn("Rules for 1 of 3 card faces: 0 written by hand, 1 read by the parser", text)
         self.assertIn("Coat of Arms: " + parse_face(CARDS["coat-of-arms"], 0).problems[0], text)
-        self.assertIn("Gyre Sage: its hand-written rules are for older text", text)
+        self.assertIn("Inspiring Call: its hand-written rules are for older text", text)
 
 
 class SnapshotTest(unittest.TestCase):
@@ -503,8 +505,8 @@ class SnapshotTest(unittest.TestCase):
     maxDiff = None
 
     def test_cards_are_read_as_they_were(self):
-        cards = [*json.loads(REAL_DECK.read_text())["cards"].values(), *json.loads(FIXTURE.read_text())]
-        saved = (Path(__file__).parent / "fixtures" / "parsed_cards.clp").read_text()
+        cards = [*json.loads(REAL_DECK.read_text(encoding="utf-8"))["cards"].values(), *json.loads(FIXTURE.read_text(encoding="utf-8"))]
+        saved = (Path(__file__).parent / "fixtures" / "parsed_cards.clp").read_text(encoding="utf-8")
         for name, text in split_readings(readings(cards)).items():
             with self.subTest(name):
                 self.assertEqual(split_readings(saved).get(name), text, self.__doc__)

@@ -5,11 +5,12 @@ Card files state how many targets and modes there are, with needs-target, modes 
 what is legal: the engine posts a `picking` fact, and rules answer with one `may-pick` fact for each legal choice.
 """
 import itertools
-from collections import defaultdict
+import math
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
 from .mana import plan_payment
-from .state import face_keywords
+from .state import BLANK, face_keywords
 
 AURA_TARGET = {"slot": 1, "min": 1, "max": 1}
 PICKING_FIELDS = ("ability", "card", "controller", "source", "about", "event", "x", "mode", "targeted")
@@ -45,10 +46,11 @@ def candidates(game, requests):
 def _slots(game, about, mode):
     """The groups of targets this needs. One stated "each opponent" becomes a group for each of them."""
     needs = game.rules.stated("needs-target", about.get("card"), about["ability"])
-    if about["ability"] == "spell" and game.rules.stated("enchant", about.get("card")):
-        needs = [*needs, AURA_TARGET]  # rule 303.4a
+    if about["ability"] == "spell" and game.rules.stated("enchant", about.get("card")) and (about.get("paid") == "bestow" or not any(
+            option["name"] == "bestow" for option in game.rules.stated("cast-option", about["card"]))):
+        needs = [*needs, AURA_TARGET]  # rule 303.4a. A card with bestow is an Aura only if it is cast that way
     for need in needs:
-        if need.get("mode") == mode and ("without" not in need or need["without"] != about.get("paid")):
+        if need.get("mode") == mode and ("without" not in need or need["without"] != about.get("paid")) and need.get("with") in (None, about.get("paid")):
             if need.get("each-opponent"):
                 for player in game.state.turn_order(about["controller"])[1:]:
                     yield {**need, "opponent": player}
@@ -59,6 +61,32 @@ def _slots(game, about, mode):
 def _options(game, slot, found):
     return [c for c in found[slot["slot"]]
             if "opponent" not in slot or game.look(game.state.objects[c["object"]])["controller"] == slot["opponent"]]
+
+
+def _least(game, slot, found, x):
+    """How many targets this group must have. An opponent who has none is passed over."""
+    least = _number(slot["min"], x)
+    return min(least, len(_options(game, slot, found))) if "opponent" in slot else least
+
+
+def _apart(slots, options, x, chosen=()):
+    """Whether these groups of targets can still be filled, though some must differ from the targets of others, as "another
+    target" must. `options` gives what each group can have. `chosen` are targets already picked."""
+    for slot in slots:
+        together = [other for other in slots if other is slot or other["slot"] in slot.get("other-than", [])]
+        if len(together) == 1:
+            continue
+        seats = [other["slot"] for other in together for _ in range(_number(other["min"], x) - sum(t["slot"] == other["slot"] for t in chosen))]
+        taken = [_choice(t) for t in chosen if any(t["slot"] == other["slot"] for other in together)]
+        if not _seated(seats, {other["slot"]: [c for c in options[other["slot"]] if c not in taken] for other in together}):
+            return False
+    return True
+
+
+def _seated(seats, options):
+    """Whether each seat can have a different one of its options."""
+    return not seats or any(_seated(seats[1:], {slot: [c for c in found if c != one] for slot, found in options.items()})
+                            for one in options[seats[0]][:len(seats)])
 
 
 def _number(value, x):
@@ -96,7 +124,8 @@ def _plays(game, actions, abouts):
         if requests else {}
     for n, (action, about, (limits, modes)) in enumerate(zip(actions, abouts, wanted)):
         feasible = [mode for mode in modes or [None] if (n, mode) not in found or all(
-            len(_options(game, slot, found[n, mode])) >= _number(slot["min"], 0) for slot in _slots(game, about, mode))]
+            len(_options(game, slot, found[n, mode])) >= _least(game, slot, found[n, mode], 0) for slot in _slots(game, about, mode))
+            and _apart(list(_slots(game, about, mode)), found[n, mode], 0)]
         cost = action.get("cost", [])
         if limits:
             least, most = action.get("least", limits["min"]), action.get("most", limits["max"])
@@ -118,7 +147,9 @@ def _about(action):
 
 
 def payments(game, action, cost, x=0, tapped=()):
-    """The ways to pay: with mana, and with life for Phyrexian mana or a symbol such as life-2."""
+    """The ways to pay: with mana, and with life for Phyrexian mana or a symbol such as life-2. For poison-5, the player gets
+    that many poison counters."""
+    poison, cost = _poison(cost), [s for s in cost if not s.startswith("poison-")]
     # A permanent that taps as part of the cost can't also tap to pay it.
     sources = {id: usable for id, abilities in game.sources.items()
                if id not in tapped and not (action.get("tap") and id == action["object"])
@@ -128,14 +159,18 @@ def payments(game, action, cost, x=0, tapped=()):
             sources[id] = [*sources.get(id, []), ability]
     player = game.state.players[action["player"]]
     ways = []
-    for choice in itertools.product(*[[(s[:-2], 0), (None, 2)] if s.endswith("/P") else [(None, int(s[5:]))] if s.startswith("life-")
+    for choice in itertools.product(*[[(s[:-2], 0), (None, 2)] if s.endswith("/P") else [(None, x if s == "life-X" else int(s[5:]))] if s.startswith("life-")
                                       else [(str(x) if s == "X" else s, 0)]
                                       for s in cost]):
         life = sum(way[1] for way in choice)
         mana = [way[0] for way in choice if way[0]]
         if game.can_pay_life(player.id, life) and (plan := _plan(game, mana, player.pool, sources)) is not None:
-            ways.append({**plan, "life": life, "mana": mana})
+            ways.append({**plan, "life": life, "poison": poison, "mana": mana})
     return ways
+
+
+def _poison(cost):
+    return sum(int(s[7:]) for s in cost if s.startswith("poison-"))
 
 
 def _may_spend(game, ability, action):
@@ -147,8 +182,8 @@ def _may_spend(game, ability, action):
     if obj is None or obj.card is None or action["action"] not in ("cast", "activate"):
         return False
     how, *wanted = ability.get("only" if action["action"] == "cast" else "only-ability") or ["any"]
-    face = obj.card.data["faces"][action["face"]] if action["action"] == "cast" else game.look(obj) if obj.zone == "battlefield" else obj.printed
-    has = {*face["types"], *face["subtypes"], *face["supertypes"]}
+    face = BLANK["faces"][0] if action.get("face-down") else obj.card.data["faces"][action["face"]] if action["action"] == "cast" else game.look(obj) if obj.zone == "battlefield" else obj.printed
+    has = {*face["types"], *(face["subtypes"] if obj.zone == "battlefield" else game.kinds_of(obj, face, action["player"])), *face["supertypes"]}
     return bool(wanted) and (any if how == "any" else all)(kind in has for kind in wanted)
 
 
@@ -168,9 +203,9 @@ def _helpers(game, action):
             if not other.tapped and seen["controller"] == action["player"] and {"Artifact", "Creature"} & set(seen["types"]) \
                     and not (action.get("tap") and other.id == action["object"]):
                 yield other.id, {"action": "waterbend", "object": other.id, "adds": [["waterbend"]]}
-    if action["action"] != "cast" or obj is None:
+    if action["action"] != "cast" or obj is None or action.get("face-down"):
         return
-    keywords = {k.lower() for k in face_keywords(obj.card.data, action["face"])}
+    keywords = {k.lower() for k in [*face_keywords(obj.card.data, action["face"]), *action.get("gains", [])]}
     if keywords & {"convoke", "improvise"}:
         for other in game.state.permanents():
             seen = game.look(other)
@@ -185,9 +220,21 @@ def _helpers(game, action):
                 yield id, {"action": "delve", "object": id, "adds": [["waterbend"]]}
 
 
+def _mixed(ability, cost):
+    """An ability that adds this much mana in any combination, with the mixes that could matter for this cost: some of the
+    colours in it, and any one colour for the rest."""
+    wanted = Counter(color for symbol in cost for color in symbol.split("/") if [color] in ability["adds"])
+    spare = next(iter(wanted), ability["adds"][0][0])
+    picks = itertools.product(*[range(min(n, ability["mix"]) + 1) for n in wanted.values()])
+    mixes = {tuple(sorted([*(c for c, n in zip(wanted, pick) for _ in range(n)), *[spare] * (ability["mix"] - sum(pick))]))
+             for pick in picks if sum(pick) <= ability["mix"]}
+    return {**ability, "adds": [list(mix) for mix in sorted(mixes)]}
+
+
 def _plan(game, mana, pool, sources):
     """Many cards in a hand cost the same, and what can be paid doesn't change while they are being offered."""
-    key = tuple(mana), tuple(pool), tuple((id, *((len(a["adds"]), tuple(a.get("only") or ())) for a in abilities))
+    sources = {id: [_mixed(a, mana) if "mix" in a else a for a in abilities] for id, abilities in sources.items()}
+    key = tuple(mana), tuple(pool), tuple((id, *((len(a["adds"]), len(a["adds"][0]), tuple(a.get("only") or ())) for a in abilities))
                                           for id, abilities in sources.items())
     if key not in game.plans:
         game.plans[key] = plan_payment(mana, pool, sources)
@@ -203,12 +250,13 @@ class ObjectCost:
     count: object  # a number or X
     options: list
     chosen: list = field(default_factory=list)
-    total: int | None = None  # the total power these must have, instead of a count
-    powers: dict = field(default_factory=dict)
+    total: int | None = None  # the total power or mana value these must have, instead of a count
+    worth: dict = field(default_factory=dict)  # how much of that each has
+    random: bool = False
 
     def missing(self, x):
         if self.total is not None:  # the fewest that could still do it, or more than there are
-            left, needed = sorted((self.powers[id] for id in self.left()), reverse=True), self.total - sum(self.powers[id] for id in self.chosen)
+            left, needed = sorted((self.worth[id] for id in self.left()), reverse=True), self.total - sum(self.worth[id] for id in self.chosen)
             for n in range(len(left) + 1):
                 if sum(left[:n]) >= needed:
                     return n
@@ -238,17 +286,17 @@ def _object_cost(game, action, name, found):
     if not stated:
         raise ValueError(f"No object-cost fact says what {name} does.")
     if stated.get("from") == "hand":
-        found = [id for id in game.state.zone("hand", action["player"])
-                 if all(set(stated[kind]) & set(game.state.objects[id].printed[kind])
+        found = [id for id in game.state.zone("hand", action["player"]) if (obj := game.state.objects[id]) and all(set(stated[kind]) & set(game.kinds_of(obj, obj.printed) if kind == "subtypes" else obj.printed[kind])
                         for kind in ("types", "subtypes", "colors") if kind in stated)]
     # What is being cast, or already pays for itself, can't pay this too.
     busy = action["action"] == "cast" or any(action.get(k) for k in ("tap", "sacrifice", "discard", "exile", "to-hand"))
     options = [id for id in found if not (busy and id == action["object"])]
     if "total" in stated:
         options = [id for id in options if id != action["object"]]
-        return ObjectCost(stated["does"], None, options, total=stated["total"],
-                          powers={id: max(game.look(game.state.objects[id])["power"], 0) for id in options})
-    return ObjectCost(stated["does"], stated["count"], options)
+        worth = {id: game.state.objects[id].mana_value if stated.get("of") == "mana-value"
+                 else max(game.look(game.state.objects[id])["power"], 0) for id in options}
+        return ObjectCost(stated["does"], None, options, total=stated["total"], worth=worth)
+    return ObjectCost(stated["does"], stated["count"], options, random=stated.get("random", False))
 
 
 def ways_to_pay(game, action, cost, objects, x=0):
@@ -310,6 +358,9 @@ def _choose_objects(game, action, cost, objects, x, price):
                 if left():
                     options.append((describe(game, {"object": id}), {"object": id}))
                 part.chosen.pop()
+            if part.random:  # no one chooses (rule 701.9b)
+                part.chosen.append(game.random.choice(options)[1]["object"])
+                continue
             pick = yield from game.ask(action["player"], "cost", f"Choose what to {part.does.replace('-', ' ')}.", options)
             part.chosen.append(pick["object"])
     return left()
@@ -336,18 +387,25 @@ def announce(game, action, obj):
     player = action["player"]
     about = {**_about(action), **({"itself": obj.id, "source": obj.id} if obj.card else {})}
     play = action["plays"][0]
-    if play["modes"]:
-        play = yield from game.ask(player, "modes", "Choose the modes.", [(p["text"], p) for p in action["plays"]])
+    if any(p["modes"] for p in action["plays"]):
+        play = yield from game.ask(player, "modes", "Choose the modes.", [(p["text"] or "None", p) for p in action["plays"]])
     objects, = _object_costs(game, [action])
     x = 0
-    if "X" in play["cost"] or action.get("loyalty") == "-X" or any(c.count == "X" for c in objects):
+    if {"X", "life-X"} & set(play["cost"]) or action.get("loyalty") == "-X" or any(c.count == "X" for c in objects):
         x = yield from _ask_x(game, action, about, play, objects)
+    about["x"], targets = x, None
+    if strive := [s for fact in game.rules.stated("strive", about.get("card")) for s in fact["cost"]]:
+        most = 1  # its targets, chosen first as they decide the cost, and no more than can be paid for
+        while ways_to_pay(game, action, play["cost"] + strive * most, objects, x):
+            most += 1
+        targets = yield from choose_targets(game, player, about, play["modes"], x, most)
+        play = {**play, "cost": play["cost"] + strive * (len(targets) - 1)}
     ways = ways_to_pay(game, action, play["cost"], objects, x)
     payment = ways[0]
     if len(ways) > 1:
         payment = yield from game.ask(player, "payment", "How will you pay?", [(_price(way), way) for way in ways])
-    about["x"] = x
-    targets = yield from choose_targets(game, player, about, play["modes"], x)
+    if not strive:
+        targets = yield from choose_targets(game, player, about, play["modes"], x)
     if targets is None:
         raise RuntimeError(f"{action} was offered without enough targets.")
     if objects:
@@ -372,7 +430,14 @@ def announce_trigger(game, player, trigger):
 
 def _price(way):
     mana = "".join(f"{{{s}}}" for s in way["mana"])
-    return " and ".join(part for part in (mana, f"{way['life']} life" if way["life"] else "") if part)
+    poison = f"{way['poison']} poison counter{'s' if way['poison'] > 1 else ''}" if way["poison"] else ""
+    return " and ".join(part for part in (mana, f"{way['life']} life" if way["life"] else "", poison) if part)
+
+
+def _cost_text(cost):
+    """A cost as written, before anything is decided about how to pay it."""
+    life = "X" if "life-X" in cost else sum(int(s[5:]) for s in cost if s.startswith("life-"))
+    return _price({"mana": [s for s in cost if not s.startswith(("life-", "poison-"))], "life": life, "poison": _poison(cost)})
 
 
 def _ask_x(game, action, about, play, objects):
@@ -388,21 +453,25 @@ def _ask_x(game, action, about, play, objects):
     return chosen["x"]
 
 
-def choose_targets(game, player, about, modes=(), x=0):
-    """Returns the targets, or None if there aren't enough legal ones."""
+def choose_targets(game, player, about, modes=(), x=0, limit=float("inf")):
+    """Returns the targets, at most `limit` in each group, or None if there aren't enough legal ones."""
     wanted = [(mode, slot) for mode in modes or [None] for slot in _slots(game, about, mode)]
     if not wanted:
         return []
     asked = list(dict.fromkeys(mode for mode, _ in wanted))
     found = dict(zip(asked, candidates(game, [_request(about, mode, x) for mode in asked])))
-    if any(len(_options(game, slot, found[mode])) < _number(slot["min"], x) for mode, slot in wanted):
+    if any(len(_options(game, slot, found[mode])) < _least(game, slot, found[mode], x) for mode, slot in wanted):
         return None
     targets = []
     for mode, slot in wanted:
-        least, most = _number(slot["min"], x), _number(slot["max"], x)
-        left, chosen = _options(game, slot, found[mode]), []
-        while left and len(chosen) < most:
-            options = [(describe(game, c), c) for c in left]
+        least, most = _least(game, slot, found[mode], x), _number(slot["max"], x)
+        linked = [other for one, other in wanted if one == mode]
+        apart = any("other-than" in other for other in linked)
+        earlier = [_choice(t) for t in targets if t["mode"] == mode and t["slot"] in slot.get("other-than", [])]
+        left, chosen = [c for c in _options(game, slot, found[mode]) if c not in earlier], []
+        while left and len(chosen) < min(most, limit):
+            options = [(describe(game, c), c) for c in left if not apart or _apart(linked, found[mode], x, [
+                *(t for t in targets if t["mode"] == mode), *chosen, {**c, "slot": slot["slot"]}])]
             if len(chosen) >= least:
                 options.append(("No more" if chosen else "No target", {"done": True}))
             pick = yield from game.ask(player, "target", f"Target {len(chosen) + 1} for {_title(game, about)}", options)
@@ -411,16 +480,27 @@ def choose_targets(game, player, about, modes=(), x=0):
             left.remove(pick)
             chosen.append({**pick, "slot": slot["slot"], "mode": mode})
         if "divide" in slot and chosen:
-            shares = [s for s in itertools.product(range(1, slot["divide"] + 1), repeat=len(chosen))
-                      if sum(s) == slot["divide"]]
-            share = shares[0]
-            if len(shares) > 1:
-                share = (yield from game.ask(player, "divide", "Divide them how?", [
-                    (" + ".join(map(str, s)), {"shares": list(s)}) for s in shares]))["shares"]
+            share = yield from _divide(game, player, _number(slot["divide"], x), chosen)
             for target, amount in zip(chosen, share):
                 target["share"] = amount
         targets += chosen
     return targets
+
+
+def _divide(game, player, total, chosen):
+    """How much each of these gets, at least 1 (rule 601.2d). Asked for one at a time if there are many ways."""
+    if math.comb(total - 1, len(chosen) - 1) > 30:
+        share = []
+        for n, choice in enumerate(chosen[1:], 1):  # one for each that is still to come
+            most = total - sum(share) - (len(chosen) - n)
+            share.append((yield from game.ask(player, "divide", f"How much for {describe(game, chosen[n - 1])}?", [
+                (str(k), {"count": k}) for k in range(1, most + 1)]))["count"])
+        return [*share, total - sum(share)]
+    shares = [s for s in itertools.product(range(1, total + 1), repeat=len(chosen)) if sum(s) == total] if len(chosen) > 1 else [(total,)]
+    if len(shares) == 1:
+        return shares[0]
+    return (yield from game.ask(player, "divide", "Divide them how?", [
+        (" + ".join(map(str, s)), {"shares": list(s)}) for s in shares]))["shares"]
 
 
 def legal_targets(game, obj):
@@ -435,7 +515,9 @@ def choose_new_targets(game, player, obj, must_change=False):
     found = _found_for(game, obj)
     targets = obj.choices["targets"]
     for i, target in enumerate(targets):
-        taken = [_choice(t) for t in targets if (t["slot"], t["mode"]) == (target["slot"], target["mode"])]
+        apart = {slot["slot"]: slot.get("other-than", []) for slot in _slots(game, about_stack_object(obj), target["mode"])}
+        taken = [_choice(t) for t in targets if t["mode"] == target["mode"] and (
+            t["slot"] == target["slot"] or t["slot"] in apart.get(target["slot"], []) or target["slot"] in apart.get(t["slot"], []))]
         others = [c for c in found[target["mode"]][target["slot"]] if c not in taken]
         if others:
             options = [(describe(game, c), c) for c in others]
@@ -469,5 +551,5 @@ def describe(game, choice):
     if "player" in choice:
         return f"Player {choice['player']}"
     obj = game.state.objects.get(choice["object"])
-    name = "a target that has gone" if obj is None else obj.printed["name"] if obj.card else obj.ability["ability"]
+    name = "a target that has gone" if obj is None else obj.title if obj.card else obj.ability["ability"]
     return f"{name} #{choice['object']}"

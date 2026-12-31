@@ -54,7 +54,7 @@ class CategoryTest(unittest.TestCase):
 class MulliganTest(unittest.TestCase):
     def test_which_hands_are_kept(self):
         def keeps(count, spell, taken=0, **options):
-            hand = [DECK["cards"]["plains"]] * count + [DECK["cards"][spell]] * (7 - count)
+            hand = [DECK["cards"]["brushland"]] * count + [DECK["cards"][spell]] * (7 - count)
             return pilot.keeps(hand, taken, **options)
         early, late = "noble-hierarch", "farewell"
         for lands, spell, taken, expected in [(1, early, 0, False), (2, early, 0, True), (5, early, 0, True),
@@ -65,6 +65,42 @@ class MulliganTest(unittest.TestCase):
     def test_a_card_that_is_also_a_land_is_not_an_early_play(self):
         hand = [DECK["cards"]["plains"]] * 3 + [DECK["cards"]["jwari-disruption-jwari-ruins"]] + [DECK["cards"]["farewell"]] * 3
         self.assertFalse(pilot.keeps(hand, 0))
+
+    def test_the_lands_must_make_the_colors_of_the_early_play(self):
+        def keeps(land, cost):
+            spell = {"manaValue": 2, "faces": [{"types": ["Creature"], "manaCost": {"symbols": cost}}]}
+            return pilot.keeps([DECK["cards"][land]] * 3 + [spell] * 4, 0)
+        for land, cost, expected in [("plains", ["1", "W"], True), ("plains", ["1", "G"], False), ("plains", ["2"], True),
+                                     ("plains", ["W", "G"], False), ("brushland", ["W", "G"], True),
+                                     ("plains", ["1", "W/G"], True), ("plains", ["1", "U/P"], True), ("plains", ["1", "2/G"], True),
+                                     ("plains", ["1", "C"], False), ("evolving-wilds", ["1", "G"], True)]:
+            self.assertEqual(keeps(land, cost), expected, (land, cost))
+
+    def test_a_spell_with_no_mana_cost_is_not_an_early_play(self):
+        spell = {"manaValue": 0, "faces": [{"types": ["Sorcery"], "manaCost": None}]}
+        self.assertFalse(pilot.keeps([DECK["cards"]["plains"]] * 3 + [spell] * 4, 0))
+
+    def test_the_hand_is_judged_after_a_card_goes_to_the_bottom(self):
+        """Six lands and an early play is a hand to keep once a land has gone back."""
+        cards = {k: DECK["cards"][k] for k in ("brushland", "noble-hierarch", "ms-bumbleflower")}
+        deck = {**DECK, "cards": cards, "main": [{"card": "brushland", "count": 85}, {"card": "noble-hierarch", "count": 14}]}
+        for seed in range(200):
+            game = Game([deck] * 2, seed)
+            player = pilot.Pilot(game, categories(deck))
+            game.start()
+            for _ in range(2):  # two mulligans for the pilot, while the other seat keeps
+                while game.decision.player:
+                    game.answer(game.decision.id, len(game.decision.options) - 1)
+                game.answer(game.decision.id, 0)
+            while game.decision.player:
+                game.answer(game.decision.id, len(game.decision.options) - 1)
+            if [game.state.objects[i].card.key for i in game.state.zone("hand", 0)].count("brushland") == 6:
+                break
+        self.assertEqual(game.decision.kind, "bottom")
+        self.assertEqual(picks(game, player)["object"], next(
+            i for i in game.state.zone("hand", 0) if game.state.objects[i].card.key == "brushland"))
+        game.answer(game.decision.id, player.choose(game.decision))
+        self.assertTrue(picks(game, player)["keep"])
 
 
 class PilotTest(unittest.TestCase):
@@ -191,6 +227,31 @@ class PlayTest(unittest.TestCase):
             theirs = [game.look(p) for p in game.state.permanents() if game.look(p)["controller"] != 0]
             self.assertTrue(theirs)
             self.assertEqual([seen["types"] for seen in theirs if "Land" not in seen["types"]], [])
+
+
+class BotGameTest(unittest.TestCase):
+    def test_every_seat_is_a_bot_when_asked(self):
+        game, result = games.run(DECK, 3, turns=4, bots=True)
+        self.assertEqual({type(seat).__name__ for seat in games.seats(game, LABELS, bots=True)}, {"Value"})
+        self.assertEqual({type(seat).__name__ for seat in games.seats(game, LABELS, bots=True, deck={"playstyle": "aggro"})}, {"Aggro"})
+        self.assertEqual(len(result.lands_played), 4)
+        cast = {event["player"] for event in game.log if event["action"] == "cast"}
+        self.assertTrue(cast - {0})  # the opponents do more than play lands
+
+    def test_a_game_that_ends_early_still_has_every_turn(self):
+        r = Result(lands_played=[1, 2], lands_in_play=[1, 3], mana_spent=[0, 1], mana_unused=[1, 0], could_respond=[False, True],
+                   casts=[[], ["Ramp"]], affordable=[set(), {"Ramp"}])
+        games.fill(r, 4)
+        self.assertEqual((r.out_on_turn, r.lands_played, r.lands_in_play), (3, [1, 2, 2, 2], [1, 3, 3, 3]))
+        self.assertEqual((r.mana_spent, r.casts[2:], r.affordable[2:]), ([0, 1, 0, 0], [[], []], [set(), set()]))
+        self.assertEqual(summarize([r, r])["still_in"], [1, 1, 0, 0])
+
+    def test_the_report_says_who_plays(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            main([str(PATH), "--games", "2", "--turns", "3", "--workers", "2", "--bots"])
+        self.assertIn("All four seats are played by value bots", out.getvalue())
+        self.assertIn("Still in the game", out.getvalue())
 
 
 class SummaryTest(unittest.TestCase):

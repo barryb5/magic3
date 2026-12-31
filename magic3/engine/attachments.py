@@ -18,16 +18,23 @@ def as_line(host):
 
 
 def possible_hosts(game, attached):
-    """For each of these permanents, everything it could be attached to now. A creature can't be (rules 301.5c, 303.4d)."""
+    """For each of these permanents, everything it could be attached to now. A battle can't be, nor can a creature unless it has
+    reconfigure (rules 301.5c, 303.4d and 310.10)."""
     if not attached:
         return []
     found = announce.candidates(game, [_request(obj, obj.key, game.look(obj)["controller"]) for obj in attached])
-    return [[] if "Creature" in game.look(obj)["types"] else slots[1] for obj, slots in zip(attached, found)]
+    return [[] if "Battle" in (types := game.look(obj)["types"]) or "Creature" in types and not game.rules.stated("reconfigure", obj.key)
+            else slots[1] for obj, slots in zip(attached, found)]
 
 
 def hosts_as_enters(game, obj, card, controller):
     """What an Aura that wasn't cast may enter attached to."""
     return announce.candidates(game, [_request(obj, card, controller)])[0][1]
+
+
+def hosts_of_new(game, card, controller):
+    """What an Aura token that is about to be created may be attached to."""
+    return announce.candidates(game, [{"ability": "attach", "card": card, "controller": controller}])[0][1]
 
 
 def _request(obj, card, controller):

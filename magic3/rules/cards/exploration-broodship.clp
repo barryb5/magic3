@@ -36,10 +36,10 @@
    (assert (allowance (player ?c) (what lands) (amount 1) (source ?p))))
 
 (defrule exploration-broodship-8
-   (logical (permanent (id ?p) (card exploration-broodship) (timestamp ?t) (counters $?counters) (left FALSE))
+   (logical (permanent (id ?p) (prints exploration-broodship) (timestamp ?t) (counters $?counters) (left FALSE))
             (test (>= (counter-count charge ?counters) 8)))
    =>
-   (assert (effect (source ?p) (timestamp ?t) (duration source) (affects ?p)
+   (assert (effect (source ?p) (timestamp ?t) (duration source) (printed TRUE) (affects ?p)
                    (operations layer 4 add-types Creature layer 6 add-keywords flying))))
 
 (defrule exploration-broodship-cast

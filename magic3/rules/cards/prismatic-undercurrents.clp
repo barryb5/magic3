@@ -19,4 +19,4 @@
    (progn$ (?color (create$ W U B R G))
       (if (any-factp ((?f permanent)) (and (eq ?f:controller ?c) (eq ?f:left FALSE) (member$ ?color ?f:colors)))
          then (bind ?x (+ ?x 1))))
-   (assert (todo (action search) (player ?c) (count ?x) (types Land) (supertypes Basic) (to hand))))
+   (assert (todo (action search) (player ?c) (reveals taken) (count ?x) (types Land) (supertypes Basic) (to hand))))

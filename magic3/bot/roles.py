@@ -1,0 +1,135 @@
+"""What a card is for, read from its Oracle text. A rough guide for choosing, never a rule of the game."""
+import functools
+import re
+
+NUMBERS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "ten": 10}
+MANY = r"(?:a|an additional|one|two|three|four|five|six|seven|eight|ten|x|that many|cards)"
+THINGS = "creature", "artifact", "enchantment", "planeswalker", "land", "battle"
+
+DRAWS = re.compile(rf"(?<!opponent )(?<!player )\bdraws? {MANY}\b(?! cards? (?:from|with))|target player draws|each player draws|"
+                   r"(?:exile|look at) the top [^.]*\. (?:until [^.]*, )?you may (?:play|cast|put)")
+COUNTERS = re.compile(r"\bcounter (?:up to \w+ )?target ")
+COMBAT_ONLY = re.compile(r"prevent all (?:combat )?damage|(?:all|each) attacking creatures?|attackers? .* becomes? unblocked")
+WIPES = re.compile(r"(?:destroy|exile|return) (?:all|each) (?!cards?\b|\w+ cards?\b)[^.]*?(?:creature|permanent|artifact|enchantment|planeswalker)s?(?! cards?)|"
+                   r"damage to each (?:other )?(?:non\w+ )?creature|(?:all creatures|creatures your opponents control|each (?:other )?creature) gets? (?:twice )?-|"
+                   r"each player sacrifices (?:all|\w+ creatures)")
+HARMS = re.compile(r"\b(?:destroy|exile|tap|goad) (?:x |up to \w+ )?(?:other |another )?target|damage[^.]*? (?:to|among) (?:any number of |any |up to \w+ |another |x |\w+ )?(?:other )?target|"
+                   r"target [^.]*? gets? -|gain control of (?:up to \w+ )?target|return (?:up to \w+ )?(?:other |another )?target [^.]*? to (?:its|their) owners?'?s?'? hand|"
+                   r"target [^.]*?(?:can't|doesn't untap|loses|discards?|sacrifices?|mills?)|target (?:creature|permanent)[^.]* becomes? a|fights? [^.]*target|"
+                   r"put (?:up to \w+ )?target [^.]*?(?:on the bottom|on top|into) [^.]*library|-1/-1 counters? on (?:up to \w+ )?target|"
+                   r"target (?:nonland |nontoken )?(?:permanent|creature|artifact)'s owner|counter target")
+MINE = re.compile(r"target [^.]*?(?:you control|you own|your graveyard)|(?:an?other )?target creature card in|target [^.]*? cards? from (?:your|a|any) graveyard")
+KILLS = re.compile(r"destroy|exile|damage|gets? -|gain control|owners?'?s?'? hand|library|-1/-1|fight|sacrifice|becomes? a|shuffle")
+FIGHTS = re.compile(r"\bfights? |deals damage equal to its power to")
+SHIELDS = re.compile(r"\bgains? [^.]*?(?:hexproof|indestructible|protection from|shroud)|\bphases? out|(?:spells|permanents|creatures) you control can't be")
+PUMPS = re.compile(r"target creature[^.]*? (?:gets \+|gains (?!hexproof|indestructible|protection|shroud))")
+TEAM = re.compile(r"creatures you control (?:get \+|gain (?!hexproof|indestructible|protection|shroud))|additional combat phase")
+LANDS = re.compile(r"search (?:your|their) library [^.]*?(?:land|forest|plains|island|swamp|mountain)[^.]*? battlefield|"
+                   r"put (?:a|up to \w+) lands? cards? from your hand onto the battlefield|play an additional land|create [^.]*treasure|"
+                   r"enchanted (?:land|forest) is tapped for mana|\{t\}: untap target (?:land|forest)")
+SACRIFICES = re.compile(r"(?:each opponent|target player|target opponent) sacrifices (?:a|an|\w+) [^.]*?(?:creature|planeswalker|permanent)")
+
+
+@functools.lru_cache(None)
+def clean(text):
+    """Lower case, with straight signs and without reminder text."""
+    return re.sub(r" *\([^)]*\)", "", text).replace("−", "-").replace("’", "'").lower().strip()
+
+
+def effect(line):
+    """A line without what triggers it or what it costs."""
+    line = re.sub(r"^[^:.\"]*: ", "", line)
+    return re.sub(r"^(?:[\w' ]+ — )?(?:when|whenever|at) [^,]*, (?:if [^,]*, )?", "", line)
+
+
+def line_of(text, action):
+    """What an activated ability does: the line of the text that has its cost."""
+    lines = [line for line in clean(text).split("\n") if ":" in line]
+    if "loyalty" in action:
+        sign = f"{action['loyalty']:+d}" if action["loyalty"] else "0"
+        lines = [line for line in lines if line.split(":")[0].strip("[]") == sign]
+    elif len(lines) > 1:
+        wanted = [str(s).lower() for s in action.get("cost", []) if not str(s).startswith("life")]
+        exact = [line for line in lines if [s for s in re.findall(r"{([^}]+)}", line.split(":")[0]) if s != "t"] == wanted]
+        lines = [line for line in exact if ("{t}" in line.split(":")[0]) == bool(action.get("tap"))] or exact
+    return effect(lines[0]) if lines else ""
+
+
+def amount(text):
+    """How much damage this deals, or None. X is 'x'."""
+    found = re.search(r"deals? (\d+|x) damage|gets? -(?:\d+|x)/-(\d+|x)", text)
+    number = found and (found[1] or found[2])
+    return int(number) if number and number.isdigit() else number
+
+
+def cards_drawn(text):
+    found = re.search(rf"draws? ({MANY})", text)
+    return NUMBERS.get(found[1], 3 if found[1] in ("x", "that many") else 1) if found else 0
+
+
+def aim(text):
+    """1 if whatever this targets is helped, -1 if it is harmed, and 0 if that isn't clear."""
+    text = clean(text)
+    if enchanted := " ".join(re.findall(r"[^\n]*enchanted (?:creature|permanent|player|land|artifact)[^\n]*", text)):
+        return -1 if re.search(r"can't (?:attack|block|be activated)|doesn't untap|loses|gets? -|you control enchanted|damage to enchanted", enchanted) else 1
+    if MINE.search(text):
+        return 1
+    if HARMS.search(text) or "target opponent" in text and "draw" not in text:
+        return -1
+    return 1 if re.search(r"\btarget|enchant ", text) else 0
+
+
+def can_hit(text):
+    """The card types this could target, as far as the words say."""
+    found = " ".join(re.findall(r"(?:target|enchant)\b[^.]*", clean(text)))
+    if re.search(r"any (?:other )?target", found) or "any target" in clean(text):
+        return {"Creature", "Planeswalker"}
+    if "noncreature" in found:
+        return {"Artifact", "Enchantment", "Planeswalker"}
+    types = {thing.title() for thing in THINGS if re.search(rf"(?<!non){thing}", found)}
+    return types or ({"Creature", "Artifact", "Enchantment", "Planeswalker"} if "permanent" in found else set())
+
+
+def modes(text):
+    """The choices of a modal card, or the whole text if it has none."""
+    return [m.strip() for m in clean(text).split("•")[1:]] or [clean(text)]
+
+
+def roles(face):
+    return _roles(face["oracleText"], tuple(face["types"]))
+
+
+@functools.lru_cache(None)
+def _roles(oracle, types):
+    text, found = clean(oracle), set()
+    spell = bool({"Instant", "Sorcery"} & set(types))
+    if "Land" in types:
+        return frozenset({"land"})
+    for line in re.split(r"\n|•", text):
+        does = effect(line)
+        triggered = re.match(r"(?:[\w' ]+ — )?(whenever|when|at) ([^,]*)", line)
+        if DRAWS.search(does):
+            once = triggered and triggered[1] == "when" or not triggered and ":" not in line
+            found.add("draw" if spell or once else "draw-engine")
+        if not spell and re.search(r"\badd (?:\{|one|two|three|x |an amount|that much)", does) or LANDS.search(does) or LANDS.search(line):
+            found.add("ramp")
+        elif re.search(r"search your library for", does):
+            found.add("tutor")
+        if COUNTERS.search(does):
+            found.add("counterspell")
+        elif COMBAT_ONLY.search(does):
+            found.add("fog")
+        elif WIPES.search(does):
+            found.add("wipe")
+        elif "target" in does and not MINE.search(does) and HARMS.search(does) and KILLS.search(does) or FIGHTS.search(does) \
+                or SACRIFICES.search(does) or "enchant " in text and "target" not in text and aim(text) < 0:
+            found.add("removal")
+        if re.search(r"(?:return|put|cast) [^.]*cards? [^.]*graveyard", does):
+            found.add("recursion")
+        if spell and SHIELDS.search(does):
+            found.add("protection")
+        if spell and PUMPS.search(does):
+            found.add("pump")
+        if spell and TEAM.search(does):
+            found.add("team-pump")
+    return frozenset(found)

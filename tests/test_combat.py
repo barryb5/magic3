@@ -1,7 +1,7 @@
 """Combat: attacking, blocking and damage. Test names give the rule they cover."""
 import unittest
 
-from magic3.engine.__main__ import choose
+from magic3.bot.player import Bot
 from tests.test_card_rules import CardTest
 from tests.test_engine import card, names, new_game, put, run
 
@@ -241,7 +241,8 @@ class DemoPlayerTest(CombatCase):
         with self.assertRaises(StopIteration):
             decision = next(steps)
             while True:
-                decision = steps.send(choose(self.game, decision, {}))
+                blocks = decision.kind == "block"  # which the bot would rather not do
+                decision = steps.send(0 if blocks else Bot(self.game, decision.player).choose(decision))
         self.assertEqual((self.alive(one, two), two.damage), ([False, True], 1))
 
 

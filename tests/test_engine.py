@@ -3,7 +3,7 @@ import json
 import unittest
 from pathlib import Path
 
-from magic3.engine.__main__ import choose
+from magic3.bot.player import Bot
 from magic3.engine.game import Game, IllegalAnswer
 from magic3.engine.mana import plan_payment
 from magic3.engine.rules import ClipsRules
@@ -14,12 +14,13 @@ REAL_DECK = Path(__file__).parent.parent / "decks" / "apology-tour-deck.json"
 
 def card(name, types, cost=None, text="", pt=None, supertypes=(), subtypes=(), keywords=(), layout="normal"):
     symbols = cost.strip("{}").split("}{") if cost else []
-    face = {"name": name, "manaCost": {"raw": cost, "symbols": symbols, "manaValue": 0} if cost else None,
+    value = sum(int(s) if s.isdigit() else s != "X" for s in symbols)
+    face = {"name": name, "manaCost": {"raw": cost, "symbols": symbols, "manaValue": value} if cost else None,
             "colors": [], "supertypes": list(supertypes), "types": types.split(), "subtypes": list(subtypes),
             "oracleText": text}
     if pt:
         face["power"], face["toughness"] = ({"raw": str(n), "value": n} for n in pt)
-    return {"name": name, "layout": layout, "manaValue": 0, "keywords": list(keywords), "producedMana": [], "colorIdentity": [],
+    return {"name": name, "layout": layout, "manaValue": value, "keywords": list(keywords), "producedMana": [], "colorIdentity": [],
             "faces": [face]}
 
 
@@ -604,11 +605,48 @@ class WholeGameTest(unittest.TestCase):
         pick(game, "Mulligan"), pick(game, "Keep")
         self.assertEqual(game.decision.player, first)
         pick(game, "Mulligan")
-        pick(game, "Keep")
         self.assertEqual(game.decision.kind, "bottom")
         game.answer(game.decision.id, 0)
+        self.assertEqual(game.decision.kind, "mulligan")  # it decides once it has seen what is left
         self.assertEqual(len(game.state.zone("hand", first)), 6)
         self.assertEqual(len(game.state.library(first)), 93)
+        pick(game, "Keep")
+        self.assertEqual(game.state.turn, 1)
+
+    def test_103_5_everyone_declares_before_anyone_draws_a_new_hand(self):
+        game = self.start(players=2)
+        first = game.decision.player
+        hand = list(game.state.zone("hand", first))
+        pick(game, "Mulligan")
+        self.assertEqual(game.state.zone("hand", first), hand)
+        pick(game, "Mulligan")
+        self.assertNotEqual(game.state.zone("hand", first), hand)
+        pick(game, "Mulligan"), pick(game, "Mulligan")
+        self.assertEqual([len(game.state.zone("hand", p)) for p in (0, 1)], [7, 7])  # both have drawn before either puts one back
+        self.assertEqual((game.decision.kind, game.decision.player), ("bottom", first))
+
+    def test_103_5_no_more_mulligans_with_no_cards_left(self):
+        game = self.start(players=2)
+        first = game.decision.player
+        pick(game, "Mulligan"), pick(game, "Keep")
+        for taken in range(1, 8):
+            pick(game, "Mulligan")
+            for _ in range(taken):
+                self.assertEqual(game.decision.kind, "bottom")
+                game.answer(game.decision.id, 0)
+        self.assertEqual(game.state.zone("hand", first), [])
+        self.assertEqual([o.label for o in game.decision.options], ["Keep"])
+
+    def test_the_watched_game_mulligans_a_hand_without_lands(self):
+        for cards, expected in (({"bear": 99}, False), ({"forest": 50, "bear": 49}, True)):
+            game = self.start(players=2, **cards)
+            if expected:
+                while not 2 <= names(game, "hand", game.decision.player).count("forest") <= 5:
+                    pick(game, "Mulligan")
+                    while game.decision.kind == "bottom":
+                        game.answer(game.decision.id, 0)
+            option = game.decision.options[Bot(game, game.decision.player).choose(game.decision)]
+            self.assertEqual(option.data["keep"], expected)
 
     def test_everyone_draws_on_their_first_turn_with_four_players(self):
         game = self.start()
@@ -661,7 +699,7 @@ class WholeGameTest(unittest.TestCase):
 
     def play_real_deck(self, seed, turns, choices=None):
         """Always takes the last option offered, unless given choices to replay."""
-        deck_json = json.loads(REAL_DECK.read_text())
+        deck_json = json.loads(REAL_DECK.read_text(encoding="utf-8"))
         game = Game([deck_json] * 4, seed=seed, unsupported="blank")
         game.start()
         while not game.over and game.state.turn <= turns:
@@ -676,7 +714,7 @@ class WholeGameTest(unittest.TestCase):
         boss = put(game, 0, "boss")
         boss.card.commander = True
         decision = next(game.carry_out([{"action": "move", "object": boss.id, "to": "hand"}]))
-        self.assertIn(choose(game, decision, {}), (0, 1))
+        self.assertIn(Bot(game).choose(decision), (0, 1))
 
     def test_same_seed_and_choices_replay_the_same_game(self):
         first = self.play_real_deck(seed=5, turns=16)

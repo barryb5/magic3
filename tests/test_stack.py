@@ -409,7 +409,7 @@ class ResolvingTest(StackCase):
         self.play_out("Cast Ogre", "X = 3")
         ogre = self.game.state.permanents()[-1]
         self.assertEqual(self.seen(ogre)["power"], 4)
-        self.assertEqual(self.seen(ogre)["mana-value"], 0)
+        self.assertEqual(self.seen(ogre)["mana-value"], 1)
 
     def test_800_4a_spells_a_losing_player_controls_leave_the_stack(self):
         self.new_game(3)

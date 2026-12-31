@@ -23,11 +23,11 @@ from .whiteboard import ENGINE, READ_ONLY
 RULES = Path(__file__).parent.parent / "rules"
 FIRING_LIMIT = 10_000
 OPEN = ["todo", "action", "proposal", "trigger-pending", "effect", "note", "may-pick", "permit", "allowance",
-        "cost-change", "prevention", "obeys", "limit", "attack-cost"]  # the kinds card rules may edit
+        "cost-change", "prevention", "obeys", "limit", "group-limit", "combat-cost", "may-exert", "mana-bonus"]  # the kinds card rules may edit
 SENT = READ_ONLY | {"todo", "action"}  # the kinds the engine writes and rules need to see
 STATED = ["needs-target", "modes", "mode", "cast-option", "hand-ability", "loyalty-ability",
           "foretell", "cast-cost", "object-cost", "enchant", "enters-choosing", "enters-as-copy",
-          "graveyard-cast", "enters-prepared"]  # fixed facts the engine reads
+          "graveyard-cast", "enters-prepared", "reconfigure", "chapter", "read-ahead", "counter-limit", "dungeon", "room", "strive", "turn-up", "turns-up-with"]  # fixed facts the engine reads
 # What sets rules going. These are sent last, so that a rule that counts something sees the whole picture.
 PROMPTS = {"choosing", "entering", "happened", "picking", "resolving"}
 TEXT_SLOTS = {"name", "reason", "text"}
@@ -57,7 +57,7 @@ def find_rules(card, number):
             return ("parsed", parsed.clips) if parsed.clips.strip() else ("plain", "")
         if not path.exists():
             return "missing", parsed.problems
-    text = path.read_text()
+    text = path.read_text(encoding="utf-8")
     if text.split("\n", 1)[0] != f"; oracle {text_hash(face['oracleText'])}":
         return "outdated", ""
     return "written", text
@@ -199,7 +199,17 @@ def _new_environment(constructs):
     if unknown := [t.name for t in env.templates() if t.implied]:
         raise ValueError(f"No such kind of fact: {', '.join(unknown)}")
     env.add_router(errors := _Errors())
-    return env, {}, errors
+    return env, {}, errors, set()
+
+
+def _reworded_rules(card, number, face):
+    """Rules for a side of a card whose text an effect has changed. If the parser can't read that, those for its own text."""
+    parsed = parse_face({**card, "faces": [face if n == number else side for n, side in enumerate(card["faces"])]}, number)
+    if parsed.clips is not None:
+        return parsed.clips
+    source, text = find_rules(card, number)
+    old = card_key(card["faces"][number]["name"])
+    return re.sub(rf"(?<=[\s(]){re.escape(old)}(?=[\s)-])", face["rules"], text) if source in ("written", "parsed") else ""
 
 
 class ClipsRules:
@@ -209,11 +219,13 @@ class ClipsRules:
                  for number, face in enumerate(card["faces"])}
         texts = {key: text for key, (source, text) in found.items() if source not in ("missing", "outdated")}
         self._covered = texts.keys()
-        shared = [path.read_text() for path in sorted(RULES.glob("*.clp"))]
+        shared = [path.read_text(encoding="utf-8") for path in sorted(RULES.glob("*.clp"))]
+        if any(re.search(r"\(action (venture|take-initiative)\)", text) for text in [*texts.values(), extra]):
+            shared += [path.read_text(encoding="utf-8") for path in sorted((RULES / "dungeons").glob("*.clp"))]
         constructs = tuple(c for text in [*shared, *(texts[key] for key in sorted(texts)), extra] for c in _constructs(text))
         idle = _idle.setdefault(constructs, [])
         loaded = idle.pop() if idle else _new_environment(constructs)
-        self._env, self._modifiers, self._errors = loaded
+        self._env, self._modifiers, self._errors, self._learned = loaded
         self._errors.found.clear()
         self._env.reset()
         self._templates = {kind: self._env.find_template(kind) for kind in [*OPEN, *READ_ONLY]}
@@ -227,6 +239,21 @@ class ClipsRules:
                 fields = self._decode(kind, copy)
                 self._stated.setdefault((kind, fields.get("card"), fields.get("ability")), []).append(fields)
         weakref.finalize(self, _retire, loaded, idle, self._copies)
+
+    def learn(self, card, number, face):
+        """Loads rules, during a game, for a side of a card whose text has changed. They stay loaded for later games."""
+        if face["rules"] in self._learned:
+            return
+        self._learned.add(face["rules"])
+        for construct in _split(_reworded_rules(card, number, face)):
+            _refuse_picture_edits(construct)
+            self._env.build(construct)
+            if construct.startswith("(deffacts"):  # CLIPS would only add these the next time it is reset
+                for stated in _split(construct[1:-1]):
+                    fact = self._env.assert_string(stated)
+                    if (kind := fact.template.name) in STATED:
+                        fields = self._decode(kind, fact)
+                        self._stated.setdefault((kind, fields.get("card"), fields.get("ability")), []).append(fields)
 
     def covers(self, card_key):
         return card_key in self._covered

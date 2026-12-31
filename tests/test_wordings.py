@@ -45,6 +45,11 @@ class NameTest(Wordings):
         self.enter("tester")
         self.assertEqual(self.hand(), 1)
 
+    def test_207_2d_a_flavor_word_before_an_ability_with_reminder_text(self):
+        tester = self.permanent("Goblin Formula — This creature has flying. (It can be blocked only by creatures with flying or reach.)",
+                                keywords=["Goblin Formula"])
+        self.assertIn("flying", self.seen(tester)["keywords"])
+
     def test_a_dash_word_that_changes_the_ability_is_refused(self):
         self.refuses("Forecast — {1}: Draw a card.", keywords=["Forecast"])
         self.refuses("Newthing — {1}: Draw a card. (Activate each newthing ability only once.)", keywords=["Newthing"])
@@ -192,6 +197,17 @@ class HistoryTest(Wordings):
         self.assertEqual(self.size(obj), (2, 2))
         self.put("bear", zone="graveyard")
         self.assertEqual(self.size(obj), (4, 4))
+
+    def test_205_3k_spells_have_subtypes_too(self):
+        self.new_game(tester=card("Tester", "Creature", "{G}", "Lesson spells you cast cost {1} less to cast.\n"
+                                  "This creature gets +1/+1 as long as there's a Lesson card in your graveyard.", pt=(2, 2)),
+                      lesson=card("Study", "Sorcery", "{1}{G}", "Draw a card.", subtypes=["Lesson"]))
+        tester = self.put("tester")
+        self.put("lesson", zone="hand")
+        self.pool("G")
+        self.assertEqual(self.size(tester), (2, 2))
+        run(self.game.priority(), "Cast Study {G}", "Pass", "Pass", "Pass", "Pass")
+        self.assertEqual(self.size(tester), (3, 3))
 
     def test_during_your_turn(self):
         obj = self.permanent("During your turn, Tester has flying.")
@@ -1369,6 +1385,420 @@ class AttackCostTest(Wordings):
         self.assertEqual(len(self.game.state.attacks), 1)
 
 
+class WardTest(Wordings):
+    """Ward with costs other than mana (rule 702.21a): counter it unless that player pays."""
+
+    def warded(self, cost, mine="", **extra):
+        """A Tester with this ward, which their Lightning Bolt has just targeted. They have a Forest and a Bear."""
+        self.new_game(tester=card("Tester", "Creature", "{G}", f"Ward\u2014{cost}{mine}", pt=(2, 2), keywords=["Ward"]), **extra)
+        self.tester = self.put("tester")
+        self.theirs = [self.put("forest", 1), self.put("bear", 1)]
+
+    def bolt(self, *choices, target=None):
+        target = target or self.tester
+        self.put("lightning-bolt", 1, "hand")
+        self.pool("R", 1)
+        asked, _ = run(self.game.priority(), "Pass", "Cast Lightning Bolt", f"#{target.id}", "Pass", "Pass", *choices)
+        return [d for d in asked if d.kind == "offer"]
+
+    def alive(self, obj=None):
+        return (obj or self.tester).id in self.game.state.objects
+
+    def test_paying_life(self):
+        self.warded("Pay 3 life.")
+        offer, = self.bolt("3 life")
+        self.assertEqual(offer.player, 1)
+        self.assertEqual((self.life(1), self.alive()), (37, False))
+
+    def test_not_paying_counters_it(self):
+        self.warded("Pay 3 life.")
+        self.bolt("Don't")
+        self.assertEqual((self.life(1), self.alive(), names(self.game, "graveyard", 1)), (40, True, ["lightning-bolt"]))
+
+    def test_life_they_do_not_have_cannot_be_paid(self):
+        self.warded("Pay 3 life.")
+        self.game.state.players[1].life = 2
+        self.assertEqual(self.bolt(), [])
+        self.assertTrue(self.alive())
+
+    def test_mana_and_life_together(self):
+        self.warded("{1}, Pay 2 life.")
+        self.bolt("{1} and 2 life")
+        self.assertEqual((self.life(1), self.theirs[0].tapped, self.alive()), (38, True, False))
+
+    def test_discarding_a_card_of_their_own(self):
+        self.warded("Discard a card.")
+        self.put("sol-ring", zone="hand"), self.put("bear", 1, "hand")
+        self.bolt("Yes", "Bear")
+        self.assertEqual((self.hand(), self.hand(1), self.alive()), (1, 0, False))
+
+    def test_an_empty_hand_cannot_pay_a_discard(self):
+        self.warded("Discard a card.")
+        self.put("sol-ring", zone="hand")
+        self.assertEqual(self.bolt(), [])
+        self.assertTrue(self.alive())
+
+    def test_discarding_a_card_of_some_types(self):
+        self.warded("Discard an enchantment, instant, or sorcery card.")
+        self.put("bear", 1, "hand")
+        self.assertEqual(self.bolt(), [])
+        self.put("negate", 1, "hand")
+        self.bolt("Yes", "Negate")
+        self.assertFalse(self.alive())
+
+    def test_sacrificing_a_creature_of_their_own(self):
+        self.warded("Sacrifice a creature.")
+        self.put("bear")
+        self.bolt("Yes", f"#{self.theirs[1].id}")
+        self.assertEqual((self.alive(self.theirs[1]), self.alive()), (False, False))
+
+    def test_sacrificing_several(self):
+        self.warded("Sacrifice three permanents.")
+        self.assertEqual(self.bolt(), [])
+        self.lands(1, 1)
+        self.bolt("Yes", "Bear", "Forest", "Forest")
+        self.assertFalse(self.alive())
+
+    def test_life_equal_to_its_power(self):
+        self.warded("Pay life equal to this creature's power.")
+        self.tester.counters["+1/+1"] = 3
+        self.bolt("5 life")
+        self.assertEqual(self.life(1), 35)
+
+    def test_blight(self):
+        self.warded("Blight 1.")
+        self.bolt("Yes", "Bear")
+        self.assertEqual(self.size(self.theirs[1]), (1, 1))
+
+    def test_waterbend(self):
+        self.warded("Waterbend {2}.")
+        self.bolt("{2}")
+        self.assertEqual(([o.tapped for o in self.theirs], self.alive()), ([True, True], False))
+
+    def test_its_controller_does_not_pay(self):
+        self.warded("Pay 3 life.")
+        self.put("lightning-bolt", zone="hand")
+        self.pool("R")
+        run(self.game.priority(), "Cast Lightning Bolt", f"#{self.tester.id}")
+        self.assertEqual((self.life(), self.alive()), (40, False))
+
+    def test_given_to_other_creatures(self):
+        self.warded("Pay 3 life.", '\nOther creatures you control have "Ward\u2014Pay 2 life."')
+        bear = self.put("bear")
+        self.bolt("2 life", target=bear)
+        self.assertEqual((self.life(1), self.alive(bear)), (38, False))
+        self.bolt("3 life")  # it doesn't give itself the other one
+        self.assertEqual(self.life(1), 35)
+
+    def test_701_9b_a_random_discard_is_not_chosen(self):
+        seen = set()
+        for seed in range(12):
+            self.warded("Discard a card at random.")
+            self.game.random.seed(seed)
+            self.put("bear", 1, "hand"), self.put("negate", 1, "hand")
+            self.bolt("Yes")
+            self.assertEqual((self.hand(1), self.alive()), (1, False))
+            seen.update(names(self.game, "hand", 1))
+        self.assertEqual(seen, {"bear", "negate"})
+
+    def test_a_random_discard_needs_a_card(self):
+        self.warded("Discard two cards at random.")
+        self.put("bear", 1, "hand")
+        self.assertEqual(self.bolt(), [])
+        self.assertTrue(self.alive())
+
+    def test_701_59a_collecting_evidence(self):
+        self.warded("Collect evidence 4.")
+        self.put("bear"), self.put("bear", zone="graveyard")
+        for _ in range(3):
+            self.put("bear", 1, "graveyard")
+        self.bolt("Yes", "Bear", "Bear")
+        self.assertEqual((names(self.game, "exile", 1), self.alive()), (["bear", "bear"], False))
+
+    def test_701_59b_too_little_evidence(self):
+        self.warded("Collect evidence 4.")
+        self.put("bear", 1, "graveyard"), self.put("forest", 1, "graveyard")
+        for _ in range(3):
+            self.put("bear", 0, "graveyard")
+        self.assertEqual(self.bolt(), [])
+        self.assertTrue(self.alive())
+
+    def test_poison_counters(self):
+        self.warded("Get five poison counters.")
+        offer, = self.bolt("5 poison counters")
+        self.assertEqual((self.game.state.players[1].poison, self.alive()), (5, False))
+        self.warded("Get five poison counters.")
+        self.bolt("Don't")
+        self.assertEqual((self.game.state.players[1].poison, self.alive()), (0, True))
+
+    def test_704_5c_paying_with_the_tenth_poison_counter(self):
+        self.warded("Get five poison counters.")
+        self.game.state.players[1].poison = 5
+        self.bolt("5 poison counters")
+        run(self.game.settle())
+        self.assertTrue(self.game.state.players[1].lost)
+
+    def test_a_choice_of_two_costs(self):
+        text = "Discard a card or pay {1}."
+        self.warded(text)
+        self.put("bear", 1, "hand")
+        self.bolt("Yes", "Bear")
+        self.assertEqual((self.hand(1), self.theirs[0].tapped, self.alive()), (0, False, False))
+        self.warded(text)
+        self.put("bear", 1, "hand")
+        self.bolt("Don't", "{1}")
+        self.assertEqual((self.hand(1), self.theirs[0].tapped, self.alive()), (1, True, False))
+        self.warded(text)
+        self.put("bear", 1, "hand")
+        self.bolt("Don't", "Don't")
+        self.assertEqual((self.hand(1), self.theirs[0].tapped, self.alive()), (1, False, True))
+
+    def test_only_one_of_two_costs_can_be_paid(self):
+        self.warded("Discard a card or pay {1}.")
+        self.assertEqual(len(self.bolt("{1}")), 1)
+        self.assertFalse(self.alive())
+
+    def ward_x(self, text):
+        self.new_game(tester=card("Tester", "Creature", "{G}", text, pt=(2, 2), keywords=["Ward"]))
+        self.tester, self.theirs = self.put("tester"), [self.put("forest", 1), self.put("forest", 1)]
+
+    def test_702_21b_x_is_worked_out_as_ward_resolves(self):
+        for start in ("This creature has ward", "Ward"):
+            self.ward_x(f"{start} {{X}}, where X is the number of creatures you control.")
+            self.put("bear"), self.put("bear", 1)
+            offer, = self.bolt("{2}")
+            self.assertEqual(([o.tapped for o in self.theirs], self.alive()), ([True, True], False))
+        self.ward_x("Ward {X}, where X is its power.")
+        self.tester.counters["+1/+1"] = 1
+        self.assertEqual(self.bolt(), [])
+        self.assertTrue(self.alive())
+
+    def test_x_from_experience_counters(self):
+        self.ward_x("This creature has ward {X}, where X is the number of experience counters you have.\n"
+                    "At the beginning of your end step, you get an experience counter.\n"
+                    "Creatures you control get +1/+0 for each experience counter you have.")
+        self.do({"action": "add-experience", "player": 0, "amount": 2}, {"action": "add-experience", "player": 1, "amount": 7})
+        self.assertEqual(self.size(self.tester), (4, 2))
+        self.bolt("{2}")
+        self.assertFalse(self.alive())
+
+    def test_costs_that_cannot_be_read(self):
+        for cost in ("Discard a card or a wish.", "Collect evidence.", "Get lost.", "Discard your hand at random."):
+            self.assertIsNone(parse(f"Ward\u2014{cost}", keywords=["Ward"]).clips, cost)
+
+
+class ExperienceTest(Wordings):
+    def experience(self):
+        return [p.experience for p in self.game.state.players]
+
+    def test_getting_experience_counters(self):
+        self.permanent("When ~ enters, you get two experience counters.")
+        self.enter("tester")
+        self.assertEqual(self.experience(), [2, 0])
+
+    def test_701_34a_proliferate_adds_one_of_each_kind_a_player_has(self):
+        for poison, experience in ((3, 0), (0, 3), (3, 3)):
+            self.custom("Proliferate.")
+            me = self.game.state.players[0]
+            me.poison, me.experience = poison, experience
+            self.cast("tester", "G", "Pass", "Pass", "Player 0", passes=0)
+            self.assertEqual((me.poison, me.experience), (poison and 4, experience and 4))
+
+
+class EvidenceTest(Wordings):
+    def test_you_may_collect_evidence(self):
+        self.custom("You may collect evidence 3. If you do, draw a card.")
+        self.put("bear", zone="graveyard"), self.put("bear", zone="graveyard")
+        for _ in range(2):
+            self.put("forest", zone="library")
+        self.cast("tester", "G", "Pass", "Pass", "Yes", "Bear", "Bear", passes=0)
+        self.assertEqual((self.hand(), len(names(self.game, "exile"))), (1, 2))
+
+
+class ExtraStepTest(Wordings):
+    """Effects that add a step or a phase to the turn (rules 500.8 to 500.10a)."""
+    def turn(self, *choices, active=0):
+        """The steps of a turn in which everyone passes, apart from these choices."""
+        choices = list(choices)
+        for player in range(2):
+            for _ in range(5):
+                self.put("forest", player, "library")
+        self.game.state.active, self.game.state.turn = active, 4
+        turn = self.game._take_turn()
+        try:
+            decision = next(turn)
+            while True:
+                wanted = next((c for c in choices if any(c in o.label for o in decision.options)), "Pass")
+                if wanted in choices:
+                    choices.remove(wanted)
+                options = [o.id for o in decision.options if wanted in o.label] or [decision.options[-1].id]
+                decision = turn.send(options[0])
+        except StopIteration:
+            pass
+        self.assertEqual(choices, [])
+        return [e["step"] for e in self.game.log if e["action"] == "begin-step"]
+
+    def curse(self, text):
+        self.custom(f"Enchant player\n{text}", "Enchantment", subtypes=["Aura"])
+        self.put("tester").host = {"player": 1}
+
+    def test_the_first_upkeep_of_an_enchanted_player(self):
+        text = "At the beginning of enchanted player's first upkeep each turn, that player gets an additional upkeep step after this step."
+        self.curse(text)
+        self.assertEqual(self.turn(active=1).count("upkeep"), 2)
+        self.curse(text)
+        self.assertEqual(self.turn(active=0).count("upkeep"), 1)
+
+    def test_a_beginning_phase_after_a_postcombat_main_phase(self):
+        self.permanent("At the beginning of each of your postcombat main phases, there is an additional beginning phase after this phase.")
+        self.assertEqual(self.turn()[-6:], ["main-2", "untap", "upkeep", "draw", "end", "cleanup"])
+        self.curse("At the beginning of each of enchanted player's postcombat main phases, there is an additional beginning phase after this phase.")
+        self.assertEqual(self.turn(active=1).count("draw"), 2)
+
+    def test_only_the_first_end_step(self):
+        self.permanent("At the beginning of your end step, you gain 1 life. Then if it's the first end step of the turn, "
+                       "there is an additional end step after this step.")
+        self.assertEqual(self.turn().count("end"), 2)
+        self.assertEqual(self.life(), 42)
+
+    def test_as_many_as_the_damage(self):
+        self.permanent("Whenever ~ deals combat damage to a player, you get that many additional upkeep steps after this phase.")
+        self.assertEqual(self.turn("Tester").count("upkeep"), 3)
+
+    def test_becoming_untapped_in_your_untap_step(self):
+        text = "Whenever this creature becomes untapped during your untap step, you get an additional upkeep step after this step."
+        self.permanent(text).tapped = True
+        self.assertEqual(self.turn().count("upkeep"), 2)
+        self.permanent(text).tapped = True
+        self.do({"action": "untap", "object": self.game.state.permanents()[0].id})
+        run(self.game.settle())
+        self.assertEqual(self.game.state.zone("stack"), [])
+
+    def test_wordings_of_other_steps_and_phases(self):
+        fight = ["begin-combat", "declare-attackers", "declare-blockers", "first-strike-damage", "combat-damage", "end-combat"]
+        for text, steps in (("There is an additional combat phase after this phase.", fight),
+                            ("After this phase, there is an additional combat phase followed by an additional main phase.", [*fight, "main-2"]),
+                            ("After this main phase, there is an additional combat phase.", fight),
+                            ("There are two additional upkeep steps after this phase.", ["upkeep"] * 2),
+                            ("You get an additional end step after this phase.", ["end"])):
+            self.custom(text)
+            self.game.state.steps = ["end", "cleanup"]
+            self.cast("tester", "G")
+            self.assertEqual(self.game.state.steps, [*steps, "end", "cleanup"], text)
+
+    def test_wordings_that_mean_something_else(self):
+        for text in ("there is an additional draw phase after this phase", "there is an additional end step after your next turn"):
+            self.assertIsNone(parse(f"At the beginning of your upkeep, {text}.").clips, text)
+
+
+class BlockCostTest(Wordings):
+    """Costs to block (rules 509.1c to 509.1f)."""
+    TAX = "Creatures can't block unless their controller pays {1} for each of those creatures."
+
+    def attacked(self, text=TAX, blockers=1, lands=0, attacker="bear", types="Enchantment", **extra):
+        """Player 0 attacks with one creature. Player 1 has some Bears and Forests."""
+        self.new_game(tester=card("Tester", types, "{G}", text, pt=(2, 2) if types == "Creature" else None,
+                                  subtypes=["Aura"] if "Enchant " in text else []), **extra)
+        self.tester = self.put("tester")
+        self.attacker = self.tester if types == "Creature" else self.put(attacker)
+        self.blockers = [self.put("bear", 1) for _ in range(blockers)]
+        self.lands(lands, 1)
+        self.game.state.step = "declare-blockers"
+        self.game.state.attacks = {self.attacker.id: combat.Attack(1)}
+
+    def block(self, *choices):
+        asked, _ = run(combat.declare_blockers(self.game), *choices)
+        return asked
+
+    def blocked_by(self):
+        return len(self.game.state.attacks[self.attacker.id].blockers)
+
+    def untapped(self):
+        return sum(not o.tapped for o in self.game.state.permanents() if o.key == "forest")
+
+    def test_nobody_blocks_without_the_mana(self):
+        self.attacked()
+        self.assertEqual(self.block(), [])
+
+    def test_it_is_paid_for_each_blocker(self):
+        self.attacked(blockers=2, lands=3)
+        self.block("paying {1}", "paying {1}")
+        self.assertEqual((self.blocked_by(), self.untapped()), (2, 1))
+
+    def test_only_as_many_as_can_be_paid_for(self):
+        self.attacked(blockers=2, lands=1)
+        self.block("Bear")
+        self.assertEqual((self.blocked_by(), self.untapped()), (1, 0))
+
+    def test_only_while_it_attacks(self):
+        text = "As long as this creature is attacking, creatures can't block unless their controller pays {1} for each of those creatures."
+        self.attacked(text, types="Creature")
+        self.assertEqual(self.block(), [])
+        self.attacked(text)  # another creature attacks
+        self.block("Bear")
+        self.assertEqual(self.blocked_by(), 1)
+
+    def test_paying_life_to_block_creatures_you_control(self):
+        self.attacked("Creatures can't block creatures you control unless their controller pays 1 life for each blocking creature they control.",
+                      blockers=2)
+        self.block("Bear", "Bear")
+        self.assertEqual((self.blocked_by(), self.life(1)), (2, 38))
+
+    def test_an_aura_on_the_attacker(self):
+        self.attacked("Enchant creature\nEnchanted creature can't be blocked unless defending player pays {3} for each creature they "
+                      "control that's blocking it.", lands=3)
+        other = self.put("bear")
+        self.tester.host = {"object": self.attacker.id}
+        self.game.state.attacks[other.id] = combat.Attack(1)
+        labels = [o.label for o in self.block(f"blocks Bear #{self.attacker.id}")[0].options]
+        self.assertEqual([("paying {3}" in one) for one in labels], [True, False, False])
+        self.assertEqual(self.untapped(), 0)
+
+    def test_an_aura_on_a_creature_taxes_attacks_and_blocks(self):
+        text = "Enchant creature\nEnchanted creature can't attack or block unless its controller pays {3}."
+        self.attacked(text, blockers=2, lands=3)
+        self.tester.host = {"object": self.blockers[0].id}
+        labels = [o.label for o in self.block("paying {3}", "Bear")[0].options]
+        self.assertEqual([("paying {3}" in one) for one in labels], [True, False, False])
+        self.game.state.active, self.game.state.attacks = 1, {}
+        for obj in self.game.state.permanents():
+            obj.tapped = False
+        run(combat.declare_attackers(self.game), "paying {3}", "Done")
+        self.assertEqual((len(self.game.state.attacks), self.untapped()), (1, 0))
+
+    def test_a_creature_is_never_made_to_pay(self):  # rule 509.1c
+        self.attacked(lands=1)
+        self.attacker.granted = ["must-be-blocked"]
+        self.block("Done")
+        self.assertEqual(self.blocked_by(), 0)
+
+    def test_nor_is_one_whose_partner_would_have_to_pay(self):
+        """A menace attacker must be blocked if able. One Bear could block it for nothing, but the other would have to pay."""
+        self.attacked("Enchant creature\nEnchanted creature can't attack or block unless its controller pays {1}.", blockers=2, lands=1)
+        self.attacker.granted = ["must-be-blocked", "menace"]
+        self.tester.host = {"object": self.blockers[0].id}
+        self.assertIn("Done", [o.label for o in self.block("Done")[0].options])
+        self.block("Bear", "Bear")  # they may
+        self.assertEqual(self.blocked_by(), 2)
+        self.tester.host = None
+        asked, _ = run(combat.declare_blockers(self.game), "Bear", "Bear")
+        self.assertNotIn("Done", [o.label for o in asked[0].options])
+
+    def test_a_blocker_can_tap_for_the_mana(self):  # unlike an attacker, it doesn't tap
+        self.attacked(blockers=0, elf=card("Mana Elf", "Creature", "{G}", "{T}: Add {G}.", pt=(1, 1)))
+        elf = self.put("elf", 1)
+        self.block("Mana Elf")
+        self.assertEqual((self.blocked_by(), elf.tapped), (1, True))
+
+    def test_menace_needs_two_that_can_be_paid_for(self):
+        menace = card("Menacer", "Creature", "{G}", "Menace", pt=(2, 2), keywords=["Menace"])
+        self.attacked(blockers=2, lands=1, attacker="menacer", menacer=menace)
+        self.assertEqual(self.block(), [])
+        self.lands(1, 1)
+        self.block("Bear", "Bear")
+        self.assertEqual((self.blocked_by(), self.untapped()), (2, 0))
+
+
 class AuditTest(Wordings):
     """Misreadings found by comparing parsed cards with their text."""
 
@@ -1449,12 +1879,8 @@ class AuditTest(Wordings):
     def test_life_for_the_card_it_returned(self):
         self.custom("Put target creature card from a graveyard onto the battlefield under your control. You lose life equal to that card's "
                     "mana value.")
-        self.cards["bear"]["faces"][0]["manaCost"]["manaValue"] = 2
-        try:
-            self.put("bear", 1, "graveyard")
-            self.cast("tester", "G", "Bear")
-        finally:
-            self.cards["bear"]["faces"][0]["manaCost"]["manaValue"] = 0
+        self.put("bear", 1, "graveyard")
+        self.cast("tester", "G", "Bear")
         self.assertEqual(self.life(), 38)
 
     def test_hone_counters(self):

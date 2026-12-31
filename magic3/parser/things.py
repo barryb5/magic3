@@ -94,6 +94,36 @@ def _controller(things, match):
     things.add(test, controller=who)
 
 
+@after(r"enchanted player controls")
+def _enchanted_controls(things, match):
+    things.add("(eq {controller} ?attached-player)")
+
+
+@after(r"attacking you")
+def _attacking_you(things, match):
+    things.add("(and (eq {attacking} ?c) (eq {attacked} nil))")
+
+
+@after(r"you own")
+def _owned(things, match):
+    things.add("(eq {owner} ?c)", owner="you")
+
+
+@after(r"you control but don't own")
+def _borrowed(things, match):
+    things.add("(and (eq {controller} ?c) (neq {owner} ?c))")
+
+
+@after(r"defending player controls")
+def _defending_controls(things, match):
+    things.add("(eq {controller} (defending-player ?self))")
+
+
+@after(r"that attacked this turn")
+def _has_attacked(things, match):
+    things.add("(any-factp ((?n note)) (and (eq ?n:name attacked) (eq (nth$ 1 ?n:data) {id})))")
+
+
 @after(r"on the battlefield")
 def _on_battlefield(things, match):
     pass
@@ -116,7 +146,8 @@ def _has_keyword(things, match):
 
 @after(rf"without ({KEYWORD})")
 def _lacks_keyword(things, match):
-    things.add(f"(not (member$ {match[2].replace(' ', '-')} {{keywords}}))")
+    word = match[2].replace(" ", "-")
+    things.add(f"(not (member$ {word} {{keywords}}))", **{"not-keywords": word})
 
 
 @after(r"with (power|toughness|mana value) (\d+)(?: (or less|or greater))?")
@@ -176,9 +207,27 @@ def _one_target(things, match):
     things.tests.append("(eq {targets} 1)")
 
 
+@after(r"that (?:aren't|isn't) of the chosen (type|color)")
+def _not_chosen(things, match):
+    things.add(f"(not (member$ ?chosen-{match[2]} {{{'subtypes' if match[2] == 'type' else 'colors'}}}))")
+
+
 @after(r"of the chosen (type|color)")
 def _chosen(things, match):
     things.add(f"(member$ ?chosen-{match[2]} {{{'subtypes' if match[2] == 'type' else 'colors'}}})")
+
+
+@after(r"with(out)? mana value of the chosen quality")
+def _chosen_parity(things, match):
+    """Odd or even, and zero is even."""
+    test = "(eq ?chosen-value (if (= (mod {mana-value} 2) 1) then odd else even))"
+    things.add(f"(not {test})" if match[2] else test)
+
+
+@after(r"with ((?:mana value|power|toughness)(?:(?:,|,? or) (?:mana value|power|toughness))*) equal to the chosen number")
+def _chosen_number(things, match):
+    sizes = [f"(eq {{{size.replace(' ', '-')}}} ?chosen-value)" for size in re.split(r", or |, | or ", match[2])]
+    things.add(f"(or {' '.join(sizes)})" if len(sizes) > 1 else sizes[0])
 
 
 @after(r"with \{X\} in its mana cost")
@@ -194,14 +243,16 @@ ADJECTIVES = {
     "attacking": ("(neq {attacking} nil)", None), "blocking": ("(neq {blocking} nil)", None),
     "nontoken": ("(eq {token} FALSE)", None), "token": ("(eq {token} TRUE)", None),
     "colorless": ("(= (length$ {colors}) 0)", None), "multicolored": ("(> (length$ {colors}) 1)", None),
-    "nonlegendary": ("(not (member$ Legendary {supertypes}))", None),
+    "nonlegendary": ("(not (member$ Legendary {supertypes}))", {"not-supertypes": "Legendary"}),
     "historic": ("(or (member$ Artifact {types}) (member$ Legendary {supertypes}) (member$ Saga {subtypes}))", None),
-    "nonbasic": ("(not (member$ Basic {supertypes}))", None),
+    "commander": ("(eq {commander} TRUE)", {"commander": "TRUE"}),
+    "face-down": ("(eq {face-down} TRUE)", {"face-down": "TRUE"}), "face-up": ("(eq {face-down} FALSE)", {"face-down": "FALSE"}),
+    "nonbasic": ("(not (member$ Basic {supertypes}))", {"not-supertypes": "Basic"}),
 }
 ADJECTIVES |= {word: (f"(member$ {name} {{supertypes}})", {"supertypes": name}) for word, name in SUPERTYPES.items()}
 ADJECTIVES |= {word: (f"(member$ {letter} {{colors}})", {"colors": letter}) for word, letter in COLORS.items()}
-ADJECTIVES |= {"non" + word: (f"(not (member$ {letter} {{colors}}))", None) for word, letter in COLORS.items()}
-ADJECTIVES |= {"non" + word: (f"(not (member$ {name} {{types}}))", None) for word, name in CARD_TYPES.items()}
+ADJECTIVES |= {"non" + word: (f"(not (member$ {letter} {{colors}}))", {"not-colors": letter}) for word, letter in COLORS.items()}
+ADJECTIVES |= {"non" + word: (f"(not (member$ {name} {{types}}))", {"not-types": name}) for word, name in CARD_TYPES.items()}
 
 
 def _before(things, text):
@@ -210,7 +261,9 @@ def _before(things, text):
         if match := re.match(r"(?:other|another) ", text, re.I):
             things.add("(neq {id} ?self)", other="TRUE")
         elif (match := re.match(r"non-([A-Z][\w-]*),? ", text, re.I)) and match[1] in SUBTYPES:
-            things.add(f"(not (member$ {SUBTYPES[match[1]]} {{subtypes}}))")
+            things.add(f"(not (member$ {SUBTYPES[match[1]]} {{subtypes}}))", **{"not-subtypes": SUBTYPES[match[1]]})
+        elif match := re.match(rf"({'|'.join(COLORS)}) or ({'|'.join(COLORS)}) ", text, re.I):
+            things.add(_any([f"(member$ {COLORS[c.lower()]} {{colors}})" for c in match.groups()]))
         elif match := re.match(rf"({'|'.join(sorted(ADJECTIVES, key=len, reverse=True))}),? ", text, re.I):
             test, affects = ADJECTIVES[match[1].lower()]
             things.add(test, **(affects or {}))
@@ -236,8 +289,8 @@ def _noun(things, text):
                 subtypes.append(SUBTYPES[word])
             else:
                 raise Unread(text)
-        # "tapped creature or white land" doesn't say whether the land must be tapped.
-        if own.tests and any(test not in own.tests for test in before if test != "(neq {card} nil)"):
+        # "tapped creature or white land" doesn't say whether the land must be tapped. But "you control" is for both.
+        if own.tests and any(test not in own.tests for test in before if test != "(neq {card} nil)" and "{controller}" not in test):
             raise Unread(text)
         alternatives.append((types, subtypes))
         extra.append([test for test in own.tests if test not in before])
@@ -266,6 +319,14 @@ def _one_of(things, slot, names):
         things.add(f"(any-of (create$ {' '.join(names)}) {{{slot}}})")
 
 
+def watchable(things):
+    """Refuses a description that looks through other facts. CLIPS checks one as a permanent changes, and not as those do, so
+    nothing that lasts may depend on it."""
+    if any("any-factp" in test for test in things.tests):
+        raise Unread("something that can't be watched")
+    return things
+
+
 def read_things(text):
     """The Things this phrase describes, or Unread."""
     whole, things = text, Things()
@@ -279,6 +340,8 @@ def read_things(text):
         things.kind, things.affects = "stack-item", None
         things.tests.insert(0, "(neq {card} nil)")
         text = match[1]
+    elif re.fullmatch(r"spells? or abilit(?:y|ies)", text, re.I) and things.kind == "permanent":
+        things.kind, things.affects, text = "stack-item", None, None
     elif match := re.fullmatch(r"(?:(.+) )?cards?", text, re.I):
         if things.kind != "zone-card":
             raise Unread(whole)  # cards in hands and libraries can't be seen
@@ -306,7 +369,7 @@ def read_things(text):
 # What each kind of fact can be asked. Anything else would be a mistake in CLIPS.
 _SLOTS = {"zone-card": {"id", "zone", "owner", "types", "subtypes", "supertypes", "mana-value", "counters"},
           "stack-item": {"id", "card", "controller", "types", "subtypes", "supertypes", "colors", "mana-value", "keywords",
-                         "target-objects", "targets", "costs-x"}}
+                         "power", "toughness", "target-objects", "targets", "costs-x", "face-down"}}
 
 
 def _check_slots(things, text):

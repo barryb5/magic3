@@ -78,6 +78,13 @@
    =>
    (retract ?line))
 
+; "That spell can't be countered", from (note (name cant-be-countered) (data ?spell))
+(defrule spell-cant-be-countered
+   (note (name cant-be-countered) (data ?spell))
+   ?line <- (todo (action counter) (object ?spell))
+   =>
+   (retract ?line))
+
 ; "Spells you control can't be countered", from (note (name spells-cant-be-countered) (data ?player))
 (defrule spells-cant-be-countered
    (note (name spells-cant-be-countered) (data ?c))
@@ -94,14 +101,15 @@
    (if (integerp ?rest) then ?rest else FALSE))
 
 ; Ward, as the keyword ward-2: whenever this becomes the target of a spell or ability an opponent controls, counter it
-; unless that player pays {2}. Two wards with the same cost on one permanent count as one.
+; unless that player pays {2}. Two wards with the same cost on one permanent count as one. For any other cost, a ward fact
+; says what the keyword stands for.
 (deffunction ward-cost (?word)
    (if (eq (str-index "ward-" ?word) 1) then (string-to-field (sub-string 6 (str-length ?word) ?word)) else FALSE))
 
 (defrule ward-trigger
    (happened (id ?event) (action become-target) (object ?p) (source ?item) (by ?o))
    (permanent (id ?p) (controller ?c&~?o) (keywords $? ?ward $?))
-   (test (integerp (ward-cost ?ward)))
+   (test (eq (str-index "ward-" ?ward) 1))
    =>
    (assert (trigger-pending (ability ?ward) (source ?p) (controller ?c) (event ?event) (about ?item))))
 
@@ -113,6 +121,16 @@
    (bind ?cost (ward-cost ?ward))
    (assert (todo (action offer) (player ?o) (cost ?cost) (otherwise ward-counter)
                  (reason (str-cat "Ward: pay {" ?cost "}.")))))
+
+(defrule ward-resolve-other-costs
+   (resolving (ability ?ward) (source ?p) (about ?item))
+   (ward (keyword ?ward) (cost $?cost) (pay-with $?objects) (waterbend ?waterbend) (life ?life) (or-else ?other) (reason ?reason))
+   (stack-item (id ?item) (controller ?o))
+   =>
+   (if (eq ?life power) then
+      (do-for-fact ((?f permanent)) (eq ?f:id ?p) (bind ?cost (create$ ?cost (sym-cat life- (max 0 ?f:power))))))
+   (assert (todo (action offer) (player ?o) (cost ?cost) (pay-with ?objects) (waterbend ?waterbend)
+                 (otherwise (if (neq ?other nil) then ?other else ward-counter)) (reason ?reason))))
 
 (defrule ward-counter
    (resolving (ability ward-counter) (about ?item))
@@ -153,6 +171,66 @@
    (resolving (ability suspend-cast) (source ?card) (controller ?c))
    =>
    (assert (todo (action cast) (object ?card) (player ?c) (haste TRUE))))
+
+; Rebound: the engine exiles the card if it resolves after being cast from a hand, and says so. At their next upkeep its
+; controller may cast it without paying its mana cost (rule 702.88a).
+(defrule rebound-later
+   (happened (id ?event) (action rebound) (object ?card) (player ?c))
+   =>
+   (assert (note (name later) (source ?card) (player ?c) (data rebound upkeep ?c ?card) (timestamp ?event))))
+
+(defrule rebound-resolve
+   (resolving (ability rebound) (about ?card) (controller ?c))
+   (zone-card (id ?card) (zone exile))
+   =>
+   (assert (todo (action cast) (object ?card) (player ?c))))
+
+; Soulbond, from (note (name paired) (player ?controller) (data ?creature ?creature)) (rule 702.95).
+(deffunction unpaired (?id ?player)
+   (and (any-factp ((?p permanent)) (and (eq ?p:id ?id) (eq ?p:controller ?player) (eq ?p:left FALSE) (member$ Creature ?p:types)))
+        (not (any-factp ((?n note)) (and (eq ?n:name paired) (member$ ?id ?n:data))))))
+
+(deffunction could-pair (?self ?player)
+   (bind ?found (create$))
+   (do-for-all-facts ((?p permanent)) (and (neq ?p:id ?self) (eq ?p:controller ?player) (unpaired ?p:id ?player))
+      (bind ?found (create$ ?found ?p:id)))
+   ?found)
+
+(defrule soulbond-trigger
+   (happened (id ?event) (action enter-battlefield) (object ?p))
+   (permanent (id ?p) (controller ?c) (keywords $? soulbond $?))
+   (test (and (unpaired ?p ?c) (> (length$ (could-pair ?p ?c)) 0)))
+   =>
+   (assert (trigger-pending (ability soulbond) (source ?p) (controller ?c) (event ?event))))
+
+(defrule soulbond-other-trigger
+   (happened (id ?event) (action enter-battlefield) (object ?new))
+   (permanent (id ?p&~?new) (controller ?c) (keywords $? soulbond $?) (left FALSE))
+   (test (and (unpaired ?p ?c) (unpaired ?new ?c)))
+   =>
+   (assert (trigger-pending (ability soulbond) (source ?p) (controller ?c) (event ?event) (about ?new))))
+
+(defrule soulbond-resolve
+   (resolving (ability soulbond) (source ?p) (controller ?c) (about ?new))
+   (test (unpaired ?p ?c))
+   =>
+   (bind ?found (if (eq ?new nil) then (could-pair ?p ?c) else (if (unpaired ?new ?c) then (create$ ?new) else (create$))))
+   (if (> (length$ ?found) 0) then
+      (assert (todo (action choose) (player ?c) (count 1) (least 0) (objects ?found) (ability soulbond-pair)
+                    (reason "Pair it with which creature?")))))
+
+(defrule soulbond-pair
+   (resolving (ability soulbond-pair) (source ?p) (controller ?c))
+   (chosen (object ?other))
+   =>
+   (assert (note (name paired) (player ?c) (data ?p ?other))))
+
+; Until one leaves, isn't a creature any more, or is controlled by someone else (rule 702.95e)
+(defrule soulbond-ends
+   ?note <- (note (name paired) (player ?c) (data $? ?p $?))
+   (not (permanent (id ?p) (controller ?c) (types $? Creature $?) (left FALSE)))
+   =>
+   (retract ?note))
 
 ; --- Attacking and blocking. The engine offers what is possible, and these cross off what isn't allowed. ---
 
@@ -320,6 +398,21 @@
    =>
    (assert (effect (source nil) (timestamp ?t) (duration turn) (affects ?p) (operations layer 7c power 1 toughness 1))))
 
+; Firebending, as the keyword firebending-2: whenever this creature attacks, add {R}{R}, which lasts until end of combat (rule
+; 702.189a). With "firebending X", the keyword is the card's own, such as firebending-sun-warriors-1, and its rules work out X.
+(defrule firebending-trigger
+   (happened (id ?event) (action attack) (object ?p))
+   (permanent (id ?p) (controller ?c) (keywords $?before ?fire $?))
+   (test (eq (str-index "firebending-" ?fire) 1))
+   =>
+   (assert (trigger-pending (ability ?fire) (source ?p) (controller ?c) (event ?event) (which (length$ ?before)))))
+
+(defrule firebending-resolve
+   (resolving (ability ?ability) (controller ?c))
+   (test (number-after "firebending-" ?ability))
+   =>
+   (assert (todo (action add-mana) (player ?c) (duration combat) (mana (mana-list R (number-after "firebending-" ?ability))))))
+
 ; Increment: whenever you cast a spell, if you spent more mana on it than this creature's power or toughness, put a +1/+1
 ; counter on this creature. It is checked again as it resolves.
 (defrule increment-trigger
@@ -362,6 +455,15 @@
    =>
    (assert (trigger-pending (ability (sym-cat cascade- ?n)) (source ?spell) (controller ?c) (event ?event))))
 
+; Each further instance triggers separately (rule 702.85c).
+(defrule cascade-again
+   (happened (id ?event) (action cast) (player ?c) (object ?spell))
+   (stack-item (id ?spell) (card ?card) (keywords $? cascade $?) (mana-value ?n))
+   (has-times (card ?card) (keyword cascade) (times ?times))
+   =>
+   (loop-for-count (?which 2 ?times) do
+      (assert (trigger-pending (ability (sym-cat cascade- ?n)) (source ?spell) (controller ?c) (event ?event) (which ?which)))))
+
 (defrule cascade-resolve
    (resolving (ability ?ability) (controller ?c))
    (test (number-after "cascade-" ?ability))
@@ -370,10 +472,25 @@
                  (amount (- (number-after "cascade-" ?ability) 1)))))
 
 (defrule cast-cascaded
-   (resolving (ability cast-cascaded) (controller ?c))
+   (resolving (ability cast-cascaded) (controller ?c) (x ?most))
    (chosen (object ?card))
    =>
-   (assert (todo (action cast) (object ?card) (player ?c))))
+   (assert (todo (action cast) (object ?card) (player ?c) (amount ?most))))
+
+; Discover N does the same with cards that cost N or less, and a card that isn't cast goes to hand (rule 701.57a).
+(defrule cast-discovered
+   (resolving (ability cast-discovered) (controller ?c) (x ?most))
+   (chosen (object ?card))
+   =>
+   (assert (todo (action cast) (object ?card) (player ?c) (amount ?most)))
+   (assert (todo (action then) (ability take-discovered))))
+
+(defrule take-discovered
+   (resolving (ability take-discovered))
+   (chosen (object ?card))
+   (zone-card (id ?card) (zone exile))
+   =>
+   (assert (todo (action move) (object ?card) (to hand))))
 
 ; Evoke: if this was cast for its evoke cost, sacrifice it when it enters.
 (defrule evoke-trigger
@@ -387,6 +504,39 @@
    (permanent (id ?p) (controller ?c) (left FALSE))
    =>
    (assert (todo (action sacrifice) (object ?p))))
+
+; Dash: if this was cast for its dash cost, it has haste, and goes to its owner's hand at the next end step.
+(defrule dash-haste
+   (logical (permanent (id ?p) (paid dash) (timestamp ?t)))
+   =>
+   (assert (effect (source ?p) (timestamp ?t) (duration source) (affects ?p) (operations layer 6 add-keywords haste))))
+
+(defrule dash-later
+   (happened (action enter-battlefield) (object ?p))
+   (permanent (id ?p) (controller ?c) (paid dash) (timestamp ?t))
+   =>
+   (assert (note (name later) (source ?p) (player ?c) (data dash-return end any ?p) (timestamp ?t))))
+
+(defrule dash-return
+   (resolving (ability dash-return) (about ?p))
+   (permanent (id ?p) (left FALSE))
+   =>
+   (assert (todo (action move) (object ?p) (to hand))))
+
+; --- Hideaway. (note (name hidden) (source ?permanent) (data ?card)) links a permanent to the card it exiled (rule 607.2a) ---
+
+(defrule hideaway-resolve
+   (resolving (ability ?ability) (controller ?c))
+   (test (number-after "hideaway-" ?ability))
+   =>
+   (assert (todo (action dig) (player ?c) (count (number-after "hideaway-" ?ability)) (least 1) (to exile) (rest bottom)
+                 (ability hide))))
+
+(defrule hide
+   (resolving (ability hide) (source ?p))
+   (chosen (object ?card))
+   =>
+   (assert (note (name hidden) (source ?p) (data ?card))))
 
 ; --- Vehicles and Spacecraft ---
 
@@ -457,7 +607,7 @@
    (happened (id ?event) (from battlefield) (to graveyard|exile) (was ?land) (object ?card))
    =>
    (retract ?note)
-   (assert (trigger-pending (ability earthbend-return) (source ?land) (controller ?c) (event ?event) (about ?card))))
+   (assert (trigger-pending (ability earthbend-return) (source ?land) (controller ?c) (event ?event) (about ?card) (single TRUE))))
 
 (defrule earthbent-return
    (resolving (ability earthbend-return) (controller ?c) (about ?card))

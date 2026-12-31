@@ -12,9 +12,9 @@
 
 (defrule enchant-permanent
    (picking (id ?id) (ability spell|attach) (card ?card) (source ?aura) (controller ?c))
-   (enchant (card ?card) (types $?types) (controller ?whose) (player nil))
-   (permanent (id ?p&~?aura) (types $?found) (controller ?o) (left FALSE))
-   (test (and (any-of ?types ?found) (right-player ?whose ?c ?o)))
+   (enchant (card ?card) (types $?types) (subtypes $?subtypes) (controller ?whose) (player nil))
+   (permanent (id ?p&~?aura) (types $?found) (subtypes $?kinds) (controller ?o) (left FALSE))
+   (test (and (any-of ?types ?found) (any-of ?subtypes ?kinds) (right-player ?whose ?c ?o)))
    =>
    (assert (may-pick (for ?id) (object ?p))))
 
@@ -65,13 +65,51 @@
    =>
    (assert (todo (action attach) (object ?equipment) (host ?p))))
 
+; --- Reconfigure: attach this to another target creature you control, or unattach it. As a sorcery, for the same cost. It
+; isn't a creature while it is attached (rule 702.151). ---
+
+(deffacts reconfigure
+   (needs-target (ability reconfigure)))
+
+(defrule reconfigure
+   (choosing (player ?c))
+   (permanent (id ?p) (card ?card) (controller ?c) (attached-to ?host))
+   (reconfigure (card ?card) (cost $?cost))
+   =>
+   (assert (action (action activate) (player ?c) (object ?p) (card ?card) (ability reconfigure) (cost ?cost) (speed sorcery)))
+   (if (neq ?host nil) then
+      (assert (action (action activate) (player ?c) (object ?p) (card ?card) (ability unattach) (cost ?cost) (speed sorcery)))))
+
+(defrule reconfigure-targets
+   (picking (id ?id) (ability reconfigure) (source ?equipment) (controller ?c))
+   (permanent (id ?p&~?equipment) (controller ?c) (types $? Creature $?))
+   =>
+   (assert (may-pick (for ?id) (object ?p))))
+
+(defrule reconfigure-resolve
+   (resolving (ability reconfigure) (source ?equipment))
+   (target (object ?p))
+   =>
+   (assert (todo (action attach) (object ?equipment) (host ?p))))
+
+(defrule unattach-resolve
+   (resolving (ability unattach) (source ?equipment))
+   =>
+   (assert (todo (action unattach) (object ?equipment))))
+
+(defrule reconfigured
+   (logical (permanent (id ?p) (prints ?card) (timestamp ?t) (attached-to ~nil) (left FALSE))
+            (reconfigure (card ?card)))
+   =>
+   (assert (effect (source ?p) (timestamp ?t) (duration source) (printed TRUE) (affects ?p) (operations layer 4 remove-types Creature))))
+
 ; --- What they do to the permanent they are on ---
 
 (defrule attached-gets
-   (logical (permanent (id ?p) (card ?card) (timestamp ?t) (attached-to ~nil) (left FALSE))
+   (logical (permanent (id ?p) (prints ?card) (timestamp ?t) (attached-to ~nil) (left FALSE))
             (attached-gets (card ?card) (operations $?operations)))
    =>
-   (assert (effect (source ?p) (timestamp ?t) (duration source) (affects attached source) (operations ?operations))))
+   (assert (effect (source ?p) (timestamp ?t) (duration source) (printed TRUE) (affects attached source) (operations ?operations))))
 
 (defrule attached-cant-attack-or-block
    (attached-cant (card ?card) (what ?what&attack|block))

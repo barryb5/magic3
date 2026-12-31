@@ -54,6 +54,60 @@ class TurnOrderTest(unittest.TestCase):
             self.assertEqual(next(e["turn"] for e in self.game.log if e["action"] == "draw-card"), first_draw)
 
 
+class ExtraStepTest(unittest.TestCase):
+    """Steps added to a turn (rules 500.9 and 500.10)."""
+    REST = ["draw", "main-1", "begin-combat", "declare-attackers", "end-combat", "main-2", "end", "cleanup"]
+
+    def follow(self, step, *lines, active=0):
+        """The steps that come after this one, if these lines are carried out in it."""
+        self.game = game = new_game(players=3)
+        for player in range(3):
+            for _ in range(5):
+                put(game, player, "forest", "library")
+        game.state.active = active
+        turn, sent = game._take_turn(), False
+        decision = next(turn)
+        try:
+            while True:
+                if decision.kind == "priority" and game.state.step == step and not sent:
+                    sent = True
+                    run(game.carry_out([dict(line) for line in lines]))
+                decision = turn.send(next(o.id for o in decision.options if decision.kind != "priority" or o.label == "Pass"))
+        except StopIteration:
+            pass
+        steps = [e["step"] for e in game.log if e["action"] == "begin-step"]
+        return steps[steps.index(step) + 1:]
+
+    def extra(self, step, **more):
+        return {"action": "extra-step", "step": step, **more}
+
+    def test_500_9_a_step_after_this_one(self):
+        self.assertEqual(self.follow("upkeep", self.extra("upkeep")), ["upkeep", *self.REST])
+        self.assertEqual(self.follow("end", self.extra("end")), ["end", "cleanup"])
+
+    def test_500_9_several_at_once(self):
+        self.assertEqual(self.follow("end", self.extra("end", count=3)), ["end"] * 3 + ["cleanup"])
+
+    def test_500_10_a_step_after_a_phase_comes_in_a_phase_of_its_own(self):
+        found = self.follow("begin-combat", self.extra("upkeep", after="phase", count=2))
+        self.assertEqual(found, ["declare-attackers", "end-combat", "upkeep", "upkeep", "main-2", "end", "cleanup"])
+
+    def test_500_10a_you_get_a_step_only_in_your_own_turn(self):
+        self.assertEqual(self.follow("upkeep", self.extra("upkeep", player=1)), self.REST)
+        self.assertEqual(self.follow("upkeep", self.extra("upkeep", player=1), active=1), ["upkeep", *self.REST])
+        self.assertEqual(self.follow("main-2", {"action": "extra-phase", "step": "combat", "player": 1}), ["end", "cleanup"])
+
+    def test_500_8_an_extra_beginning_phase(self):
+        beginning = {"action": "extra-phase", "step": "beginning"}
+        self.assertEqual(self.follow("main-2", beginning), ["untap", "upkeep", "draw", "end", "cleanup"])
+        self.assertEqual(len([e for e in self.game.log if e["action"] == "draw-card"]), 2)
+        self.assertEqual(self.follow("upkeep", beginning), ["draw", "untap", "upkeep", "draw", *self.REST[1:]])
+
+    def test_which_upkeep_of_the_turn_it_is(self):
+        self.follow("upkeep", self.extra("upkeep"))
+        self.assertEqual([e["nth"] for e in self.game.log if e["action"] == "begin-step" and e["step"] == "upkeep"], [1, 2])
+
+
 class LimitTest(unittest.TestCase):
     LIMIT = "(defrule more (choosing (player ?c)) (permanent (id ?p) (card idol) (controller ?c)) => " \
             "(assert (allowance (player ?c) (what {}) (amount {}) (source ?p))))"
@@ -90,15 +144,16 @@ class LimitTest(unittest.TestCase):
             pick(game, "Pass") if game.decision.kind == "priority" else game.answer(game.decision.id, 0)
         self.assertEqual(game.board.facts("effect"), [])
 
-    def test_714_3c_sagas_gain_a_lore_counter_each_first_main_phase(self):
-        game = new_game(players=3)
-        saga = put(game, 0, "idol")
-        saga.card.data = {**saga.card.data, "faces": [{**saga.printed, "subtypes": ["Saga"]}]}
-        game.state.active = 0
-        run(game._take_turn())
-        self.assertEqual(saga.counters["lore"], 1)
+    def test_715_3c_sagas_gain_a_lore_counter_each_first_main_phase(self):
+        for chapters, lore in (("(deffacts idol (chapter (card idol) (number 2) (does idol-2)))", 1), ("", 0)):
+            game = new_game(chapters, players=3)
+            saga = put(game, 0, "idol")
+            saga.card.data = {**saga.card.data, "faces": [{**saga.printed, "subtypes": ["Saga"]}]}
+            game.state.active = 0
+            run(game._take_turn())
+            self.assertEqual(saga.counters["lore"], lore)
 
-    def test_724_ending_the_turn_exiles_the_stack_and_goes_to_cleanup(self):
+    def test_725_ending_the_turn_exiles_the_stack_and_goes_to_cleanup(self):
         game = new_game("""
             (defrule offer (choosing (player 0)) (permanent (id ?p) (card idol)) (turn (step upkeep)) =>
                (assert (action (action activate) (player 0) (object ?p) (card idol) (ability stop) (tap TRUE))))

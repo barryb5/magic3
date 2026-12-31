@@ -1,0 +1,4093 @@
+{
+  "schemaVersion": 1,
+  "name": "fatass creatures",
+  "format": "commander",
+  "source": "https://archidekt.com/decks/23616996",
+  "playstyle": "aggro",
+  "commanders": [
+    "mina-and-denn-wildborn"
+  ],
+  "companions": [],
+  "main": [
+    {
+      "count": 1,
+      "card": "aggravated-assault",
+      "categories": [
+        "Extra Combat"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "anzrag-the-quake-mole",
+      "categories": [
+        "Extra Combat"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "apex-devastator",
+      "categories": [
+        "Threats"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "arbor-elf",
+      "categories": [
+        "1 Drop Ramp"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "arid-mesa",
+      "categories": [
+        "Land"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "bear-umbra",
+      "categories": [
+        "Protection"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "birds-of-paradise",
+      "categories": [
+        "1 Drop Ramp"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "bitter-work",
+      "categories": [
+        "Draw"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "bloodstained-mire",
+      "categories": [
+        "Land"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "boreal-druid",
+      "categories": [
+        "1 Drop Ramp"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "cinder-glade",
+      "categories": [
+        "Land"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "combat-celebrant",
+      "categories": [
+        "Extra Combat"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "combustible-gearhulk",
+      "categories": [
+        "Threats"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "command-tower",
+      "categories": [
+        "Land"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "commercial-district",
+      "categories": [
+        "Land"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "deflecting-swat",
+      "categories": [
+        "Protection"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "delighted-halfling",
+      "categories": [
+        "1 Drop Ramp"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "elvish-mystic",
+      "categories": [
+        "1 Drop Ramp"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "etali-primal-conqueror-etali-primal-sickness",
+      "categories": [
+        "Threats"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "evolving-wilds",
+      "categories": [
+        "Land"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "expedite",
+      "categories": [
+        "Draw"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "fanatic-of-rhonas",
+      "categories": [
+        "Ramp"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "finale-of-devastation",
+      "categories": [
+        "Tutor"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "fire-lit-thicket",
+      "categories": [
+        "Land"
+      ]
+    },
+    {
+      "count": 14,
+      "card": "forest",
+      "categories": [
+        "Land"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "fyndhorn-elves",
+      "categories": [
+        "1 Drop Ramp"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "game-trail",
+      "categories": [
+        "Land"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "garruks-uprising",
+      "categories": [
+        "Draw"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "genesis-wave",
+      "categories": [
+        "Draw"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "ghalta-stampede-tyrant",
+      "categories": [
+        "Threats"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "ghost-quarter",
+      "categories": [
+        "Land"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "goblin-anarchomancer",
+      "categories": [
+        "Ramp"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "grand-warlord-radha",
+      "categories": [
+        "Ramp"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "green-suns-zenith",
+      "categories": [
+        "Tutor"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "heroic-intervention",
+      "categories": [
+        "Protection"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "hunters-insight",
+      "categories": [
+        "Draw"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "hunters-prowess",
+      "categories": [
+        "Draw"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "karplusan-forest",
+      "categories": [
+        "Land"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "kessig-wolf-run",
+      "categories": [
+        "Land"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "kiki-jiki-mirror-breaker",
+      "categories": [
+        "Copy"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "kogla-the-titan-ape",
+      "categories": [
+        "Threats"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "last-march-of-the-ents",
+      "categories": [
+        "Draw"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "llanowar-elves",
+      "categories": [
+        "1 Drop Ramp"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "lotus-cobra",
+      "categories": [
+        "Ramp"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "misty-rainforest",
+      "categories": [
+        "Land"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "moraug-fury-of-akoum",
+      "categories": [
+        "Extra Combat"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "mossfire-valley",
+      "categories": [
+        "Land"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "mosswort-bridge",
+      "categories": [
+        "Land"
+      ]
+    },
+    {
+      "count": 3,
+      "card": "mountain",
+      "categories": [
+        "Land"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "natural-order",
+      "categories": [
+        "Tutor"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "ohran-frostfang",
+      "categories": [
+        "Draw"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "ojer-kaslem-deepest-growth-temple-of-cultivation",
+      "categories": [
+        "Threats"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "overwhelming-stampede",
+      "categories": [
+        "Threats"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "party-thrasher",
+      "categories": [
+        "Draw"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "port-razer",
+      "categories": [
+        "Extra Combat"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "professional-face-breaker",
+      "categories": [
+        "Ramp"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "purphoros-bronze-blooded",
+      "categories": [
+        "Threats"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "ragavan-nimble-pilferer",
+      "categories": [
+        "1 Drop Ramp"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "raph-mikey-troublemakers",
+      "categories": [
+        "Threats"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "relentless-assault",
+      "categories": [
+        "Extra Combat"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "rhythm-of-the-wild",
+      "categories": [
+        "Protection"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "rishkars-expertise",
+      "categories": [
+        "Draw"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "rockfall-vale",
+      "categories": [
+        "Land"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "rogues-passage",
+      "categories": [
+        "Land"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "rootbound-crag",
+      "categories": [
+        "Land"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "selvala-heart-of-the-wilds",
+      "categories": [
+        "Ramp"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "sol-ring",
+      "categories": [
+        "1 Drop Ramp"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "stomping-ground",
+      "categories": [
+        "Land"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "sylvan-library",
+      "categories": [
+        "Draw"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "sylvan-primordial",
+      "categories": [
+        "Threats",
+        "Ramp"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "tamiyos-safekeeping",
+      "categories": [
+        "Protection"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "terramorphic-expanse",
+      "categories": [
+        "Land"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "the-great-henge",
+      "categories": [
+        "Draw"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "thornspire-verge",
+      "categories": [
+        "Land"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "toski-bearer-of-secrets",
+      "categories": [
+        "Draw"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "tyvars-stand",
+      "categories": [
+        "Protection"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "ulvenwald-hydra",
+      "categories": [
+        "Ramp"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "utopia-sprawl",
+      "categories": [
+        "1 Drop Ramp"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "verdant-catacombs",
+      "categories": [
+        "Land"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "vorinclex-voice-of-hunger",
+      "categories": [
+        "Threats"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "wild-growth",
+      "categories": [
+        "1 Drop Ramp"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "windswept-heath",
+      "categories": [
+        "Land"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "wooded-foothills",
+      "categories": [
+        "Land"
+      ]
+    },
+    {
+      "count": 1,
+      "card": "yavimaya-cradle-of-growth",
+      "categories": [
+        "Land"
+      ]
+    }
+  ],
+  "cards": {
+    "aggravated-assault": {
+      "oracleId": "20129459-a386-41eb-899d-1aede3427300",
+      "scryfallId": "179ed1be-c16d-45a9-bb21-b72545e69a5c",
+      "name": "Aggravated Assault",
+      "layout": "normal",
+      "manaValue": 3,
+      "colorIdentity": [
+        "R"
+      ],
+      "keywords": [],
+      "producedMana": [],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Aggravated Assault",
+          "manaCost": {
+            "raw": "{2}{R}",
+            "symbols": [
+              "2",
+              "R"
+            ],
+            "manaValue": 3
+          },
+          "colors": [
+            "R"
+          ],
+          "supertypes": [],
+          "types": [
+            "Enchantment"
+          ],
+          "subtypes": [],
+          "oracleText": "{3}{R}{R}: Untap all creatures you control. After this main phase, there is an additional combat phase followed by an additional main phase. Activate only as a sorcery."
+        }
+      ],
+      "extra": {}
+    },
+    "anzrag-the-quake-mole": {
+      "oracleId": "4adcd967-9ff7-4940-b8b9-0c4215bbcb75",
+      "scryfallId": "52c7933b-a65a-4032-a652-1a29b26de2c8",
+      "name": "Anzrag, the Quake-Mole",
+      "layout": "normal",
+      "manaValue": 4,
+      "colorIdentity": [
+        "G",
+        "R"
+      ],
+      "keywords": [],
+      "producedMana": [],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Anzrag, the Quake-Mole",
+          "manaCost": {
+            "raw": "{2}{R}{G}",
+            "symbols": [
+              "2",
+              "R",
+              "G"
+            ],
+            "manaValue": 4
+          },
+          "colors": [
+            "G",
+            "R"
+          ],
+          "supertypes": [
+            "Legendary"
+          ],
+          "types": [
+            "Creature"
+          ],
+          "subtypes": [
+            "Mole",
+            "God"
+          ],
+          "oracleText": "Whenever Anzrag becomes blocked, untap each creature you control. After this phase, there is an additional combat phase.\n{3}{R}{R}{G}{G}: Anzrag must be blocked each combat this turn if able.",
+          "power": {
+            "raw": "8",
+            "value": 8
+          },
+          "toughness": {
+            "raw": "4",
+            "value": 4
+          }
+        }
+      ],
+      "extra": {}
+    },
+    "apex-devastator": {
+      "oracleId": "b4d6747c-3516-4e71-be30-af007c6b1dc4",
+      "scryfallId": "ca9783bc-0e1b-42da-b0f3-89dd0db83743",
+      "name": "Apex Devastator",
+      "layout": "normal",
+      "manaValue": 10,
+      "colorIdentity": [
+        "G"
+      ],
+      "keywords": [
+        "Cascade"
+      ],
+      "producedMana": [],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Apex Devastator",
+          "manaCost": {
+            "raw": "{8}{G}{G}",
+            "symbols": [
+              "8",
+              "G",
+              "G"
+            ],
+            "manaValue": 10
+          },
+          "colors": [
+            "G"
+          ],
+          "supertypes": [],
+          "types": [
+            "Creature"
+          ],
+          "subtypes": [
+            "Chimera",
+            "Hydra"
+          ],
+          "oracleText": "Cascade, cascade, cascade, cascade (When you cast this spell, exile cards from the top of your library until you exile a nonland card that costs less. You may cast it without paying its mana cost. Put the exiled cards on the bottom in a random order. Multiple instances of cascade each trigger separately.)",
+          "power": {
+            "raw": "10",
+            "value": 10
+          },
+          "toughness": {
+            "raw": "10",
+            "value": 10
+          }
+        }
+      ],
+      "extra": {}
+    },
+    "arbor-elf": {
+      "oracleId": "4567a528-75f0-4ea6-b927-3a500caf76ac",
+      "scryfallId": "d81bce60-78f6-4f42-9fcd-383f66f85de5",
+      "name": "Arbor Elf",
+      "layout": "normal",
+      "manaValue": 1,
+      "colorIdentity": [
+        "G"
+      ],
+      "keywords": [],
+      "producedMana": [],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Arbor Elf",
+          "manaCost": {
+            "raw": "{G}",
+            "symbols": [
+              "G"
+            ],
+            "manaValue": 1
+          },
+          "colors": [
+            "G"
+          ],
+          "supertypes": [],
+          "types": [
+            "Creature"
+          ],
+          "subtypes": [
+            "Elf",
+            "Druid"
+          ],
+          "oracleText": "{T}: Untap target Forest.",
+          "power": {
+            "raw": "1",
+            "value": 1
+          },
+          "toughness": {
+            "raw": "1",
+            "value": 1
+          }
+        }
+      ],
+      "extra": {}
+    },
+    "arid-mesa": {
+      "oracleId": "c5acf2a5-40f4-433d-a74d-1cb56c521464",
+      "scryfallId": "716c415e-5eb8-4644-ac64-5ba7c3f0ea65",
+      "name": "Arid Mesa",
+      "layout": "normal",
+      "manaValue": 0,
+      "colorIdentity": [],
+      "keywords": [],
+      "producedMana": [],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Arid Mesa",
+          "manaCost": null,
+          "colors": [],
+          "supertypes": [],
+          "types": [
+            "Land"
+          ],
+          "subtypes": [],
+          "oracleText": "{T}, Pay 1 life, Sacrifice this land: Search your library for a Mountain or Plains card, put it onto the battlefield, then shuffle."
+        }
+      ],
+      "extra": {}
+    },
+    "bear-umbra": {
+      "oracleId": "44661108-d72f-4d02-9303-7e4b0ecf7e9c",
+      "scryfallId": "9fe8f2a7-70cd-41e9-b87d-16dc44c21537",
+      "name": "Bear Umbra",
+      "layout": "normal",
+      "manaValue": 4,
+      "colorIdentity": [
+        "G"
+      ],
+      "keywords": [
+        "Umbra armor",
+        "Enchant"
+      ],
+      "producedMana": [],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Bear Umbra",
+          "manaCost": {
+            "raw": "{2}{G}{G}",
+            "symbols": [
+              "2",
+              "G",
+              "G"
+            ],
+            "manaValue": 4
+          },
+          "colors": [
+            "G"
+          ],
+          "supertypes": [],
+          "types": [
+            "Enchantment"
+          ],
+          "subtypes": [
+            "Aura"
+          ],
+          "oracleText": "Enchant creature\nEnchanted creature gets +2/+2 and has \"Whenever this creature attacks, untap all lands you control.\"\nUmbra armor (If enchanted creature would be destroyed, instead remove all damage from it and destroy this Aura.)"
+        }
+      ],
+      "extra": {}
+    },
+    "birds-of-paradise": {
+      "oracleId": "d3a0b660-358c-41bd-9cd2-41fbf3491b1a",
+      "scryfallId": "dae8751c-4c72-4034-a192-a1e166f20246",
+      "name": "Birds of Paradise",
+      "layout": "normal",
+      "manaValue": 1,
+      "colorIdentity": [
+        "G"
+      ],
+      "keywords": [
+        "Flying"
+      ],
+      "producedMana": [
+        "B",
+        "G",
+        "R",
+        "U",
+        "W"
+      ],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Birds of Paradise",
+          "manaCost": {
+            "raw": "{G}",
+            "symbols": [
+              "G"
+            ],
+            "manaValue": 1
+          },
+          "colors": [
+            "G"
+          ],
+          "supertypes": [],
+          "types": [
+            "Creature"
+          ],
+          "subtypes": [
+            "Bird"
+          ],
+          "oracleText": "Flying\n{T}: Add one mana of any color.",
+          "power": {
+            "raw": "0",
+            "value": 0
+          },
+          "toughness": {
+            "raw": "1",
+            "value": 1
+          }
+        }
+      ],
+      "extra": {}
+    },
+    "bitter-work": {
+      "oracleId": "e9a24ed8-e844-4c50-b386-bc28da9989b1",
+      "scryfallId": "3e8de6a9-9859-4ed2-8ece-ef80a7209be9",
+      "name": "Bitter Work",
+      "layout": "normal",
+      "manaValue": 3,
+      "colorIdentity": [
+        "G",
+        "R"
+      ],
+      "keywords": [
+        "Exhaust",
+        "Earthbend"
+      ],
+      "producedMana": [],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Bitter Work",
+          "manaCost": {
+            "raw": "{1}{R}{G}",
+            "symbols": [
+              "1",
+              "R",
+              "G"
+            ],
+            "manaValue": 3
+          },
+          "colors": [
+            "G",
+            "R"
+          ],
+          "supertypes": [],
+          "types": [
+            "Enchantment"
+          ],
+          "subtypes": [],
+          "oracleText": "Whenever you attack a player with one or more creatures with power 4 or greater, draw a card.\nExhaust — {4}: Earthbend 4. Activate only during your turn. (Target land you control becomes a 0/0 creature with haste that's still a land. Put four +1/+1 counters on it. When it dies or is exiled, return it to the battlefield tapped. Activate each exhaust ability only once.)"
+        }
+      ],
+      "extra": {}
+    },
+    "bloodstained-mire": {
+      "oracleId": "fc0707c7-d504-4ccf-a0d2-3eb6e26e7a57",
+      "scryfallId": "115400ae-a43b-4b3d-9ea0-be1e7224dea5",
+      "name": "Bloodstained Mire",
+      "layout": "normal",
+      "manaValue": 0,
+      "colorIdentity": [],
+      "keywords": [],
+      "producedMana": [],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Bloodstained Mire",
+          "manaCost": null,
+          "colors": [],
+          "supertypes": [],
+          "types": [
+            "Land"
+          ],
+          "subtypes": [],
+          "oracleText": "{T}, Pay 1 life, Sacrifice this land: Search your library for a Swamp or Mountain card, put it onto the battlefield, then shuffle."
+        }
+      ],
+      "extra": {}
+    },
+    "boreal-druid": {
+      "oracleId": "2fcc69ff-8ab5-4e14-afe3-db892049a872",
+      "scryfallId": "f656c45c-60f8-4588-9f18-67e7a5e2ae05",
+      "name": "Boreal Druid",
+      "layout": "normal",
+      "manaValue": 1,
+      "colorIdentity": [
+        "G"
+      ],
+      "keywords": [],
+      "producedMana": [
+        "C"
+      ],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Boreal Druid",
+          "manaCost": {
+            "raw": "{G}",
+            "symbols": [
+              "G"
+            ],
+            "manaValue": 1
+          },
+          "colors": [
+            "G"
+          ],
+          "supertypes": [
+            "Snow"
+          ],
+          "types": [
+            "Creature"
+          ],
+          "subtypes": [
+            "Elf",
+            "Druid"
+          ],
+          "oracleText": "{T}: Add {C}.",
+          "power": {
+            "raw": "1",
+            "value": 1
+          },
+          "toughness": {
+            "raw": "1",
+            "value": 1
+          }
+        }
+      ],
+      "extra": {}
+    },
+    "cinder-glade": {
+      "oracleId": "dfac0258-e148-4d7d-8ded-fc2466d9caa6",
+      "scryfallId": "ec93087a-5728-40e8-8625-a1d175d5252c",
+      "name": "Cinder Glade",
+      "layout": "normal",
+      "manaValue": 0,
+      "colorIdentity": [
+        "G",
+        "R"
+      ],
+      "keywords": [],
+      "producedMana": [
+        "G",
+        "R"
+      ],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Cinder Glade",
+          "manaCost": null,
+          "colors": [],
+          "supertypes": [],
+          "types": [
+            "Land"
+          ],
+          "subtypes": [
+            "Mountain",
+            "Forest"
+          ],
+          "oracleText": "({T}: Add {R} or {G}.)\nThis land enters tapped unless you control two or more basic lands."
+        }
+      ],
+      "extra": {}
+    },
+    "combat-celebrant": {
+      "oracleId": "5e15ff93-99a0-4000-918e-4bd2c257188d",
+      "scryfallId": "69ed09de-5be2-4b2a-9fb5-46e6acc7f522",
+      "name": "Combat Celebrant",
+      "layout": "normal",
+      "manaValue": 3,
+      "colorIdentity": [
+        "R"
+      ],
+      "keywords": [
+        "Exert"
+      ],
+      "producedMana": [],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Combat Celebrant",
+          "manaCost": {
+            "raw": "{2}{R}",
+            "symbols": [
+              "2",
+              "R"
+            ],
+            "manaValue": 3
+          },
+          "colors": [
+            "R"
+          ],
+          "supertypes": [],
+          "types": [
+            "Creature"
+          ],
+          "subtypes": [
+            "Human",
+            "Warrior"
+          ],
+          "oracleText": "If this creature hasn't been exerted this turn, you may exert it as it attacks. When you do, untap all other creatures you control and after this phase, there is an additional combat phase. (An exerted creature won't untap during your next untap step.)",
+          "power": {
+            "raw": "4",
+            "value": 4
+          },
+          "toughness": {
+            "raw": "1",
+            "value": 1
+          }
+        }
+      ],
+      "extra": {}
+    },
+    "combustible-gearhulk": {
+      "oracleId": "3494a575-f68e-4e78-9f6b-142cd8a0edea",
+      "scryfallId": "4be99ea7-331a-406d-8a75-5bcfe64d1890",
+      "name": "Combustible Gearhulk",
+      "layout": "normal",
+      "manaValue": 6,
+      "colorIdentity": [
+        "R"
+      ],
+      "keywords": [
+        "First strike",
+        "Mill"
+      ],
+      "producedMana": [],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Combustible Gearhulk",
+          "manaCost": {
+            "raw": "{4}{R}{R}",
+            "symbols": [
+              "4",
+              "R",
+              "R"
+            ],
+            "manaValue": 6
+          },
+          "colors": [
+            "R"
+          ],
+          "supertypes": [],
+          "types": [
+            "Artifact",
+            "Creature"
+          ],
+          "subtypes": [
+            "Construct"
+          ],
+          "oracleText": "First strike\nWhen this creature enters, target opponent may have you draw three cards. If the player doesn't, you mill three cards, then this creature deals damage to that player equal to the total mana value of those cards.",
+          "power": {
+            "raw": "6",
+            "value": 6
+          },
+          "toughness": {
+            "raw": "6",
+            "value": 6
+          }
+        }
+      ],
+      "extra": {}
+    },
+    "command-tower": {
+      "oracleId": "0895c9b7-ae7d-4bb3-af17-3b75deb50a25",
+      "scryfallId": "ef8ac50e-251b-411b-aee9-e5102843d1ed",
+      "name": "Command Tower",
+      "layout": "normal",
+      "manaValue": 0,
+      "colorIdentity": [],
+      "keywords": [],
+      "producedMana": [
+        "B",
+        "G",
+        "R",
+        "U",
+        "W"
+      ],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Command Tower",
+          "manaCost": null,
+          "colors": [],
+          "supertypes": [],
+          "types": [
+            "Land"
+          ],
+          "subtypes": [],
+          "oracleText": "{T}: Add one mana of any color in your commander's color identity."
+        }
+      ],
+      "extra": {}
+    },
+    "commercial-district": {
+      "oracleId": "b33656ae-3473-4223-845f-f9147f87678b",
+      "scryfallId": "bf220c06-3cce-4bdd-aa58-83940c223e9c",
+      "name": "Commercial District",
+      "layout": "normal",
+      "manaValue": 0,
+      "colorIdentity": [
+        "G",
+        "R"
+      ],
+      "keywords": [
+        "Surveil"
+      ],
+      "producedMana": [
+        "G",
+        "R"
+      ],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Commercial District",
+          "manaCost": null,
+          "colors": [],
+          "supertypes": [],
+          "types": [
+            "Land"
+          ],
+          "subtypes": [
+            "Mountain",
+            "Forest"
+          ],
+          "oracleText": "({T}: Add {R} or {G}.)\nThis land enters tapped.\nWhen this land enters, surveil 1. (Look at the top card of your library. You may put it into your graveyard.)"
+        }
+      ],
+      "extra": {}
+    },
+    "deflecting-swat": {
+      "oracleId": "ae120613-97d6-4393-b39d-c3e6c076f5d6",
+      "scryfallId": "b4b36435-55b3-4615-8812-af41d4fc64d9",
+      "name": "Deflecting Swat",
+      "layout": "normal",
+      "manaValue": 3,
+      "colorIdentity": [
+        "R"
+      ],
+      "keywords": [],
+      "producedMana": [],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Deflecting Swat",
+          "manaCost": {
+            "raw": "{2}{R}",
+            "symbols": [
+              "2",
+              "R"
+            ],
+            "manaValue": 3
+          },
+          "colors": [
+            "R"
+          ],
+          "supertypes": [],
+          "types": [
+            "Instant"
+          ],
+          "subtypes": [],
+          "oracleText": "If you control a commander, you may cast this spell without paying its mana cost.\nYou may choose new targets for target spell or ability."
+        }
+      ],
+      "extra": {}
+    },
+    "delighted-halfling": {
+      "oracleId": "f9d3b046-0b95-4103-a630-4b3fb88bb60b",
+      "scryfallId": "aad18e0d-ccf9-4d86-945b-36991558fd3e",
+      "name": "Delighted Halfling",
+      "layout": "normal",
+      "manaValue": 1,
+      "colorIdentity": [
+        "G"
+      ],
+      "keywords": [],
+      "producedMana": [
+        "B",
+        "C",
+        "G",
+        "R",
+        "U",
+        "W"
+      ],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Delighted Halfling",
+          "manaCost": {
+            "raw": "{G}",
+            "symbols": [
+              "G"
+            ],
+            "manaValue": 1
+          },
+          "colors": [
+            "G"
+          ],
+          "supertypes": [],
+          "types": [
+            "Creature"
+          ],
+          "subtypes": [
+            "Halfling",
+            "Citizen"
+          ],
+          "oracleText": "{T}: Add {C}.\n{T}: Add one mana of any color. Spend this mana only to cast a legendary spell, and that spell can't be countered.",
+          "power": {
+            "raw": "1",
+            "value": 1
+          },
+          "toughness": {
+            "raw": "2",
+            "value": 2
+          }
+        }
+      ],
+      "extra": {}
+    },
+    "elvish-mystic": {
+      "oracleId": "3f3b2c10-21f8-4e13-be83-4ef3fa36e123",
+      "scryfallId": "acbe8763-1373-49f8-b4a6-dd5984b1d25f",
+      "name": "Elvish Mystic",
+      "layout": "normal",
+      "manaValue": 1,
+      "colorIdentity": [
+        "G"
+      ],
+      "keywords": [],
+      "producedMana": [
+        "G"
+      ],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Elvish Mystic",
+          "manaCost": {
+            "raw": "{G}",
+            "symbols": [
+              "G"
+            ],
+            "manaValue": 1
+          },
+          "colors": [
+            "G"
+          ],
+          "supertypes": [],
+          "types": [
+            "Creature"
+          ],
+          "subtypes": [
+            "Elf",
+            "Druid"
+          ],
+          "oracleText": "{T}: Add {G}.",
+          "power": {
+            "raw": "1",
+            "value": 1
+          },
+          "toughness": {
+            "raw": "1",
+            "value": 1
+          }
+        }
+      ],
+      "extra": {}
+    },
+    "etali-primal-conqueror-etali-primal-sickness": {
+      "oracleId": "7514e401-7aa1-405d-9f7a-312b4e630cc2",
+      "scryfallId": "95c14c4d-6c16-4826-8d93-d89ad04aee09",
+      "name": "Etali, Primal Conqueror // Etali, Primal Sickness",
+      "layout": "transform",
+      "manaValue": 7,
+      "colorIdentity": [
+        "G",
+        "R"
+      ],
+      "keywords": [
+        "Indestructible",
+        "Transform",
+        "Trample"
+      ],
+      "producedMana": [],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Etali, Primal Conqueror",
+          "manaCost": {
+            "raw": "{5}{R}{R}",
+            "symbols": [
+              "5",
+              "R",
+              "R"
+            ],
+            "manaValue": 7
+          },
+          "colors": [
+            "R"
+          ],
+          "supertypes": [
+            "Legendary"
+          ],
+          "types": [
+            "Creature"
+          ],
+          "subtypes": [
+            "Elder",
+            "Dinosaur"
+          ],
+          "oracleText": "Trample\nWhen Etali enters, each player exiles cards from the top of their library until they exile a nonland card. You may cast any number of spells from among the nonland cards exiled this way without paying their mana costs.\n{9}{G/P}: Transform Etali. Activate only as a sorcery.",
+          "power": {
+            "raw": "7",
+            "value": 7
+          },
+          "toughness": {
+            "raw": "7",
+            "value": 7
+          }
+        },
+        {
+          "name": "Etali, Primal Sickness",
+          "manaCost": null,
+          "colors": [
+            "G",
+            "R"
+          ],
+          "supertypes": [
+            "Legendary"
+          ],
+          "types": [
+            "Creature"
+          ],
+          "subtypes": [
+            "Phyrexian",
+            "Elder",
+            "Dinosaur"
+          ],
+          "oracleText": "Trample, indestructible\nWhenever Etali deals combat damage to a player, they get that many poison counters. (A player with ten or more poison counters loses the game.)",
+          "colorIndicator": [
+            "G",
+            "R"
+          ],
+          "power": {
+            "raw": "11",
+            "value": 11
+          },
+          "toughness": {
+            "raw": "11",
+            "value": 11
+          }
+        }
+      ],
+      "extra": {}
+    },
+    "evolving-wilds": {
+      "oracleId": "a75445d3-1303-4bb5-89ad-26ea93fecd48",
+      "scryfallId": "c0318a48-30e4-4ef7-be3d-5e561c5ce428",
+      "name": "Evolving Wilds",
+      "layout": "normal",
+      "manaValue": 0,
+      "colorIdentity": [],
+      "keywords": [],
+      "producedMana": [],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Evolving Wilds",
+          "manaCost": null,
+          "colors": [],
+          "supertypes": [],
+          "types": [
+            "Land"
+          ],
+          "subtypes": [],
+          "oracleText": "{T}, Sacrifice this land: Search your library for a basic land card, put it onto the battlefield tapped, then shuffle."
+        }
+      ],
+      "extra": {}
+    },
+    "expedite": {
+      "oracleId": "3501a839-eef5-44e4-8637-b5754780454e",
+      "scryfallId": "b86c0628-0b61-44f2-91cc-1c3c309631ce",
+      "name": "Expedite",
+      "layout": "normal",
+      "manaValue": 1,
+      "colorIdentity": [
+        "R"
+      ],
+      "keywords": [],
+      "producedMana": [],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Expedite",
+          "manaCost": {
+            "raw": "{R}",
+            "symbols": [
+              "R"
+            ],
+            "manaValue": 1
+          },
+          "colors": [
+            "R"
+          ],
+          "supertypes": [],
+          "types": [
+            "Instant"
+          ],
+          "subtypes": [],
+          "oracleText": "Target creature gains haste until end of turn.\nDraw a card."
+        }
+      ],
+      "extra": {}
+    },
+    "fanatic-of-rhonas": {
+      "oracleId": "7973820b-fdaf-46ec-9e3e-d4c0e77b5067",
+      "scryfallId": "f82fce56-307a-44bf-8c46-0e1328550e17",
+      "name": "Fanatic of Rhonas",
+      "layout": "normal",
+      "manaValue": 2,
+      "colorIdentity": [
+        "G"
+      ],
+      "keywords": [
+        "Ferocious",
+        "Eternalize"
+      ],
+      "producedMana": [
+        "G"
+      ],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Fanatic of Rhonas",
+          "manaCost": {
+            "raw": "{1}{G}",
+            "symbols": [
+              "1",
+              "G"
+            ],
+            "manaValue": 2
+          },
+          "colors": [
+            "G"
+          ],
+          "supertypes": [],
+          "types": [
+            "Creature"
+          ],
+          "subtypes": [
+            "Snake",
+            "Druid"
+          ],
+          "oracleText": "{T}: Add {G}.\nFerocious — {T}: Add {G}{G}{G}{G}. Activate only if you control a creature with power 4 or greater.\nEternalize {2}{G}{G} ({2}{G}{G}, Exile this card from your graveyard: Create a token that's a copy of it, except it's a 4/4 black Zombie Snake Druid with no mana cost. Eternalize only as a sorcery.)",
+          "power": {
+            "raw": "1",
+            "value": 1
+          },
+          "toughness": {
+            "raw": "4",
+            "value": 4
+          }
+        }
+      ],
+      "extra": {}
+    },
+    "finale-of-devastation": {
+      "oracleId": "69872a9a-fe54-4e58-940c-89395af71acd",
+      "scryfallId": "b10d99bf-b2ce-4443-b924-ff0eb8be1033",
+      "name": "Finale of Devastation",
+      "layout": "normal",
+      "manaValue": 2,
+      "colorIdentity": [
+        "G"
+      ],
+      "keywords": [],
+      "producedMana": [],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Finale of Devastation",
+          "manaCost": {
+            "raw": "{X}{G}{G}",
+            "symbols": [
+              "X",
+              "G",
+              "G"
+            ],
+            "manaValue": 2
+          },
+          "colors": [
+            "G"
+          ],
+          "supertypes": [],
+          "types": [
+            "Sorcery"
+          ],
+          "subtypes": [],
+          "oracleText": "Search your library and/or graveyard for a creature card with mana value X or less and put it onto the battlefield. If you search your library this way, shuffle. If X is 10 or more, creatures you control get +X/+X and gain haste until end of turn."
+        }
+      ],
+      "extra": {}
+    },
+    "fire-lit-thicket": {
+      "oracleId": "d99a1d9a-7721-4331-bf22-1c6ee0bd825a",
+      "scryfallId": "bcab849e-336d-490f-8dd2-0936fba2afbe",
+      "name": "Fire-Lit Thicket",
+      "layout": "normal",
+      "manaValue": 0,
+      "colorIdentity": [
+        "G",
+        "R"
+      ],
+      "keywords": [],
+      "producedMana": [
+        "C",
+        "G",
+        "R"
+      ],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Fire-Lit Thicket",
+          "manaCost": null,
+          "colors": [],
+          "supertypes": [],
+          "types": [
+            "Land"
+          ],
+          "subtypes": [],
+          "oracleText": "{T}: Add {C}.\n{R/G}, {T}: Add {R}{R}, {R}{G}, or {G}{G}."
+        }
+      ],
+      "extra": {}
+    },
+    "forest": {
+      "oracleId": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "scryfallId": "22463284-2478-4b1e-9a37-6dd2383266cf",
+      "name": "Forest",
+      "layout": "normal",
+      "manaValue": 0,
+      "colorIdentity": [
+        "G"
+      ],
+      "keywords": [],
+      "producedMana": [
+        "G"
+      ],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Forest",
+          "manaCost": null,
+          "colors": [],
+          "supertypes": [
+            "Basic"
+          ],
+          "types": [
+            "Land"
+          ],
+          "subtypes": [
+            "Forest"
+          ],
+          "oracleText": "({T}: Add {G}.)"
+        }
+      ],
+      "extra": {}
+    },
+    "fyndhorn-elves": {
+      "oracleId": "df317532-7d36-40fd-938f-e972749c8792",
+      "scryfallId": "158bf702-61be-483b-864c-e3ef010c10d2",
+      "name": "Fyndhorn Elves",
+      "layout": "normal",
+      "manaValue": 1,
+      "colorIdentity": [
+        "G"
+      ],
+      "keywords": [],
+      "producedMana": [
+        "G"
+      ],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Fyndhorn Elves",
+          "manaCost": {
+            "raw": "{G}",
+            "symbols": [
+              "G"
+            ],
+            "manaValue": 1
+          },
+          "colors": [
+            "G"
+          ],
+          "supertypes": [],
+          "types": [
+            "Creature"
+          ],
+          "subtypes": [
+            "Elf",
+            "Druid"
+          ],
+          "oracleText": "{T}: Add {G}.",
+          "power": {
+            "raw": "1",
+            "value": 1
+          },
+          "toughness": {
+            "raw": "1",
+            "value": 1
+          }
+        }
+      ],
+      "extra": {}
+    },
+    "game-trail": {
+      "oracleId": "00de57d2-7cb6-4337-9bc6-f6711e4dfabf",
+      "scryfallId": "4d62258f-135b-44ca-a27d-3c2267f408a5",
+      "name": "Game Trail",
+      "layout": "normal",
+      "manaValue": 0,
+      "colorIdentity": [
+        "G",
+        "R"
+      ],
+      "keywords": [],
+      "producedMana": [
+        "G",
+        "R"
+      ],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Game Trail",
+          "manaCost": null,
+          "colors": [],
+          "supertypes": [],
+          "types": [
+            "Land"
+          ],
+          "subtypes": [],
+          "oracleText": "As this land enters, you may reveal a Mountain or Forest card from your hand. If you don't, this land enters tapped.\n{T}: Add {R} or {G}."
+        }
+      ],
+      "extra": {}
+    },
+    "garruks-uprising": {
+      "oracleId": "3127ae9b-a7a7-43ec-89d7-688f8445b33d",
+      "scryfallId": "7931a072-b688-4a0b-a32e-9a2082738745",
+      "name": "Garruk's Uprising",
+      "layout": "normal",
+      "manaValue": 3,
+      "colorIdentity": [
+        "G"
+      ],
+      "keywords": [],
+      "producedMana": [],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Garruk's Uprising",
+          "manaCost": {
+            "raw": "{2}{G}",
+            "symbols": [
+              "2",
+              "G"
+            ],
+            "manaValue": 3
+          },
+          "colors": [
+            "G"
+          ],
+          "supertypes": [],
+          "types": [
+            "Enchantment"
+          ],
+          "subtypes": [],
+          "oracleText": "When this enchantment enters, if you control a creature with power 4 or greater, draw a card.\nCreatures you control have trample. (Each of those creatures can deal excess combat damage to the player or planeswalker it's attacking.)\nWhenever a creature you control with power 4 or greater enters, draw a card."
+        }
+      ],
+      "extra": {}
+    },
+    "genesis-wave": {
+      "oracleId": "e2487868-f386-438e-a73f-b494f6d35fac",
+      "scryfallId": "d46f7ddb-f986-4f1f-b096-ae1a02d0bdc8",
+      "name": "Genesis Wave",
+      "layout": "normal",
+      "manaValue": 3,
+      "colorIdentity": [
+        "G"
+      ],
+      "keywords": [],
+      "producedMana": [],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Genesis Wave",
+          "manaCost": {
+            "raw": "{X}{G}{G}{G}",
+            "symbols": [
+              "X",
+              "G",
+              "G",
+              "G"
+            ],
+            "manaValue": 3
+          },
+          "colors": [
+            "G"
+          ],
+          "supertypes": [],
+          "types": [
+            "Sorcery"
+          ],
+          "subtypes": [],
+          "oracleText": "Reveal the top X cards of your library. You may put any number of permanent cards with mana value X or less from among them onto the battlefield. Then put all cards revealed this way that weren't put onto the battlefield into your graveyard."
+        }
+      ],
+      "extra": {}
+    },
+    "ghalta-stampede-tyrant": {
+      "oracleId": "b8f16311-be5a-4648-b024-849a61dff0bc",
+      "scryfallId": "72e805e9-69be-45c1-aa04-f460641a0c1e",
+      "name": "Ghalta, Stampede Tyrant",
+      "layout": "normal",
+      "manaValue": 8,
+      "colorIdentity": [
+        "G"
+      ],
+      "keywords": [
+        "Trample"
+      ],
+      "producedMana": [],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Ghalta, Stampede Tyrant",
+          "manaCost": {
+            "raw": "{5}{G}{G}{G}",
+            "symbols": [
+              "5",
+              "G",
+              "G",
+              "G"
+            ],
+            "manaValue": 8
+          },
+          "colors": [
+            "G"
+          ],
+          "supertypes": [
+            "Legendary"
+          ],
+          "types": [
+            "Creature"
+          ],
+          "subtypes": [
+            "Elder",
+            "Dinosaur"
+          ],
+          "oracleText": "Trample\nWhen Ghalta enters, put any number of creature cards from your hand onto the battlefield.",
+          "power": {
+            "raw": "12",
+            "value": 12
+          },
+          "toughness": {
+            "raw": "12",
+            "value": 12
+          }
+        }
+      ],
+      "extra": {}
+    },
+    "ghost-quarter": {
+      "oracleId": "2ec4288e-34c6-4831-a2c0-ba1ca1d9d1dc",
+      "scryfallId": "25e987d9-6a69-46af-bd9f-8e505fa721bb",
+      "name": "Ghost Quarter",
+      "layout": "normal",
+      "manaValue": 0,
+      "colorIdentity": [],
+      "keywords": [],
+      "producedMana": [
+        "C"
+      ],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Ghost Quarter",
+          "manaCost": null,
+          "colors": [],
+          "supertypes": [],
+          "types": [
+            "Land"
+          ],
+          "subtypes": [],
+          "oracleText": "{T}: Add {C}.\n{T}, Sacrifice this land: Destroy target land. Its controller may search their library for a basic land card, put it onto the battlefield, then shuffle."
+        }
+      ],
+      "extra": {}
+    },
+    "goblin-anarchomancer": {
+      "oracleId": "e9319f13-1f2b-429c-9d61-e58a3cbec86a",
+      "scryfallId": "f7f07a80-05b5-4108-9e68-f8da05866acc",
+      "name": "Goblin Anarchomancer",
+      "layout": "normal",
+      "manaValue": 2,
+      "colorIdentity": [
+        "G",
+        "R"
+      ],
+      "keywords": [],
+      "producedMana": [],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Goblin Anarchomancer",
+          "manaCost": {
+            "raw": "{R}{G}",
+            "symbols": [
+              "R",
+              "G"
+            ],
+            "manaValue": 2
+          },
+          "colors": [
+            "G",
+            "R"
+          ],
+          "supertypes": [],
+          "types": [
+            "Creature"
+          ],
+          "subtypes": [
+            "Goblin",
+            "Shaman"
+          ],
+          "oracleText": "Each spell you cast that's red or green costs {1} less to cast.",
+          "power": {
+            "raw": "2",
+            "value": 2
+          },
+          "toughness": {
+            "raw": "2",
+            "value": 2
+          }
+        }
+      ],
+      "extra": {}
+    },
+    "grand-warlord-radha": {
+      "oracleId": "0fb90df6-a62b-4a9f-ae79-db71d40466ce",
+      "scryfallId": "986981fa-a744-45d8-81c7-68ef335c79e2",
+      "name": "Grand Warlord Radha",
+      "layout": "normal",
+      "manaValue": 4,
+      "colorIdentity": [
+        "G",
+        "R"
+      ],
+      "keywords": [
+        "Haste"
+      ],
+      "producedMana": [
+        "G",
+        "R"
+      ],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Grand Warlord Radha",
+          "manaCost": {
+            "raw": "{2}{R}{G}",
+            "symbols": [
+              "2",
+              "R",
+              "G"
+            ],
+            "manaValue": 4
+          },
+          "colors": [
+            "G",
+            "R"
+          ],
+          "supertypes": [
+            "Legendary"
+          ],
+          "types": [
+            "Creature"
+          ],
+          "subtypes": [
+            "Elf",
+            "Warrior"
+          ],
+          "oracleText": "Haste\nWhenever one or more creatures you control attack, add that much mana in any combination of {R} and/or {G}. Until end of turn, you don't lose this mana as steps and phases end.",
+          "power": {
+            "raw": "3",
+            "value": 3
+          },
+          "toughness": {
+            "raw": "4",
+            "value": 4
+          }
+        }
+      ],
+      "extra": {}
+    },
+    "green-suns-zenith": {
+      "oracleId": "0d96b60b-a060-48ee-bb83-93f1c4a10669",
+      "scryfallId": "70291c7b-a86f-4466-8502-c28765a89b2a",
+      "name": "Green Sun's Zenith",
+      "layout": "normal",
+      "manaValue": 1,
+      "colorIdentity": [
+        "G"
+      ],
+      "keywords": [],
+      "producedMana": [],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Green Sun's Zenith",
+          "manaCost": {
+            "raw": "{X}{G}",
+            "symbols": [
+              "X",
+              "G"
+            ],
+            "manaValue": 1
+          },
+          "colors": [
+            "G"
+          ],
+          "supertypes": [],
+          "types": [
+            "Sorcery"
+          ],
+          "subtypes": [],
+          "oracleText": "Search your library for a green creature card with mana value X or less, put it onto the battlefield, then shuffle. Shuffle Green Sun's Zenith into its owner's library."
+        }
+      ],
+      "extra": {}
+    },
+    "heroic-intervention": {
+      "oracleId": "24882fa2-3fe9-4c1b-aa3d-0e6488b9db27",
+      "scryfallId": "0bdaecd3-fc71-4c86-a65e-27681e1ba41f",
+      "name": "Heroic Intervention",
+      "layout": "normal",
+      "manaValue": 2,
+      "colorIdentity": [
+        "G"
+      ],
+      "keywords": [],
+      "producedMana": [],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Heroic Intervention",
+          "manaCost": {
+            "raw": "{1}{G}",
+            "symbols": [
+              "1",
+              "G"
+            ],
+            "manaValue": 2
+          },
+          "colors": [
+            "G"
+          ],
+          "supertypes": [],
+          "types": [
+            "Instant"
+          ],
+          "subtypes": [],
+          "oracleText": "Permanents you control gain hexproof and indestructible until end of turn."
+        }
+      ],
+      "extra": {}
+    },
+    "hunters-insight": {
+      "oracleId": "cf8a0782-f545-445e-abac-d9063dad696b",
+      "scryfallId": "f68090b1-77f0-49e7-8f2b-e78ce3cf8c86",
+      "name": "Hunter's Insight",
+      "layout": "normal",
+      "manaValue": 3,
+      "colorIdentity": [
+        "G"
+      ],
+      "keywords": [],
+      "producedMana": [],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Hunter's Insight",
+          "manaCost": {
+            "raw": "{2}{G}",
+            "symbols": [
+              "2",
+              "G"
+            ],
+            "manaValue": 3
+          },
+          "colors": [
+            "G"
+          ],
+          "supertypes": [],
+          "types": [
+            "Instant"
+          ],
+          "subtypes": [],
+          "oracleText": "Choose target creature you control. Whenever that creature deals combat damage to a player or planeswalker this turn, draw that many cards."
+        }
+      ],
+      "extra": {}
+    },
+    "hunters-prowess": {
+      "oracleId": "e1a776d2-fb3a-4215-a14e-4b6e9bda95df",
+      "scryfallId": "40220c41-f70e-49e8-8885-3525d01e0ff1",
+      "name": "Hunter's Prowess",
+      "layout": "normal",
+      "manaValue": 5,
+      "colorIdentity": [
+        "G"
+      ],
+      "keywords": [],
+      "producedMana": [],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Hunter's Prowess",
+          "manaCost": {
+            "raw": "{4}{G}",
+            "symbols": [
+              "4",
+              "G"
+            ],
+            "manaValue": 5
+          },
+          "colors": [
+            "G"
+          ],
+          "supertypes": [],
+          "types": [
+            "Sorcery"
+          ],
+          "subtypes": [],
+          "oracleText": "Until end of turn, target creature gets +3/+3 and gains trample and \"Whenever this creature deals combat damage to a player, draw that many cards.\""
+        }
+      ],
+      "extra": {}
+    },
+    "karplusan-forest": {
+      "oracleId": "bd912666-f37f-4767-af6f-9e6d0fcccacf",
+      "scryfallId": "67198b97-bac2-480f-aea8-12841e8884de",
+      "name": "Karplusan Forest",
+      "layout": "normal",
+      "manaValue": 0,
+      "colorIdentity": [
+        "G",
+        "R"
+      ],
+      "keywords": [],
+      "producedMana": [
+        "C",
+        "G",
+        "R"
+      ],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Karplusan Forest",
+          "manaCost": null,
+          "colors": [],
+          "supertypes": [],
+          "types": [
+            "Land"
+          ],
+          "subtypes": [],
+          "oracleText": "{T}: Add {C}.\n{T}: Add {R} or {G}. This land deals 1 damage to you."
+        }
+      ],
+      "extra": {}
+    },
+    "kessig-wolf-run": {
+      "oracleId": "c6911265-54ef-4c16-bcf2-1ffb24b7d426",
+      "scryfallId": "32da0d6c-64dd-4aec-b63e-953e96164603",
+      "name": "Kessig Wolf Run",
+      "layout": "normal",
+      "manaValue": 0,
+      "colorIdentity": [
+        "G",
+        "R"
+      ],
+      "keywords": [],
+      "producedMana": [
+        "C"
+      ],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Kessig Wolf Run",
+          "manaCost": null,
+          "colors": [],
+          "supertypes": [],
+          "types": [
+            "Land"
+          ],
+          "subtypes": [],
+          "oracleText": "{T}: Add {C}.\n{X}{R}{G}, {T}: Target creature gets +X/+0 and gains trample until end of turn."
+        }
+      ],
+      "extra": {}
+    },
+    "kiki-jiki-mirror-breaker": {
+      "oracleId": "a34b7416-cfe3-4a1e-a8c1-a3056b747519",
+      "scryfallId": "8ec4694a-ac36-497c-a3f4-09d3f69939fe",
+      "name": "Kiki-Jiki, Mirror Breaker",
+      "layout": "normal",
+      "manaValue": 5,
+      "colorIdentity": [
+        "R"
+      ],
+      "keywords": [
+        "Haste"
+      ],
+      "producedMana": [],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Kiki-Jiki, Mirror Breaker",
+          "manaCost": {
+            "raw": "{2}{R}{R}{R}",
+            "symbols": [
+              "2",
+              "R",
+              "R",
+              "R"
+            ],
+            "manaValue": 5
+          },
+          "colors": [
+            "R"
+          ],
+          "supertypes": [
+            "Legendary"
+          ],
+          "types": [
+            "Creature"
+          ],
+          "subtypes": [
+            "Goblin",
+            "Shaman"
+          ],
+          "oracleText": "Haste\n{T}: Create a token that's a copy of target nonlegendary creature you control, except it has haste. Sacrifice it at the beginning of the next end step.",
+          "power": {
+            "raw": "2",
+            "value": 2
+          },
+          "toughness": {
+            "raw": "2",
+            "value": 2
+          }
+        }
+      ],
+      "extra": {}
+    },
+    "kogla-the-titan-ape": {
+      "oracleId": "8b21062e-97b0-4967-96df-30e8309f4fba",
+      "scryfallId": "6e0d3813-fde6-42ca-9b37-a3e37a1a24dc",
+      "name": "Kogla, the Titan Ape",
+      "layout": "normal",
+      "manaValue": 6,
+      "colorIdentity": [
+        "G"
+      ],
+      "keywords": [
+        "Fight"
+      ],
+      "producedMana": [],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Kogla, the Titan Ape",
+          "manaCost": {
+            "raw": "{3}{G}{G}{G}",
+            "symbols": [
+              "3",
+              "G",
+              "G",
+              "G"
+            ],
+            "manaValue": 6
+          },
+          "colors": [
+            "G"
+          ],
+          "supertypes": [
+            "Legendary"
+          ],
+          "types": [
+            "Creature"
+          ],
+          "subtypes": [
+            "Ape"
+          ],
+          "oracleText": "When Kogla enters, it fights up to one target creature you don't control.\nWhenever Kogla attacks, destroy target artifact or enchantment defending player controls.\n{1}{G}: Return target Human you control to its owner's hand. Kogla gains indestructible until end of turn.",
+          "power": {
+            "raw": "7",
+            "value": 7
+          },
+          "toughness": {
+            "raw": "6",
+            "value": 6
+          }
+        }
+      ],
+      "extra": {}
+    },
+    "last-march-of-the-ents": {
+      "oracleId": "3999cd64-ff5c-4e2c-8aa6-d14f9f8a2b4c",
+      "scryfallId": "7f1b99e0-ffb7-4f98-8ee5-4357bb79dd2e",
+      "name": "Last March of the Ents",
+      "layout": "normal",
+      "manaValue": 8,
+      "colorIdentity": [
+        "G"
+      ],
+      "keywords": [],
+      "producedMana": [],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Last March of the Ents",
+          "manaCost": {
+            "raw": "{6}{G}{G}",
+            "symbols": [
+              "6",
+              "G",
+              "G"
+            ],
+            "manaValue": 8
+          },
+          "colors": [
+            "G"
+          ],
+          "supertypes": [],
+          "types": [
+            "Sorcery"
+          ],
+          "subtypes": [],
+          "oracleText": "This spell can't be countered.\nDraw cards equal to the greatest toughness among creatures you control, then put any number of creature cards from your hand onto the battlefield."
+        }
+      ],
+      "extra": {}
+    },
+    "llanowar-elves": {
+      "oracleId": "68954295-54e3-4303-a6bc-fc4547a4e3a3",
+      "scryfallId": "ee1a40dc-30dc-4dda-9001-aa7fb0b43bb3",
+      "name": "Llanowar Elves",
+      "layout": "normal",
+      "manaValue": 1,
+      "colorIdentity": [
+        "G"
+      ],
+      "keywords": [],
+      "producedMana": [
+        "G"
+      ],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Llanowar Elves",
+          "manaCost": {
+            "raw": "{G}",
+            "symbols": [
+              "G"
+            ],
+            "manaValue": 1
+          },
+          "colors": [
+            "G"
+          ],
+          "supertypes": [],
+          "types": [
+            "Creature"
+          ],
+          "subtypes": [
+            "Elf",
+            "Druid"
+          ],
+          "oracleText": "{T}: Add {G}.",
+          "power": {
+            "raw": "1",
+            "value": 1
+          },
+          "toughness": {
+            "raw": "1",
+            "value": 1
+          }
+        }
+      ],
+      "extra": {}
+    },
+    "lotus-cobra": {
+      "oracleId": "8ad91f64-ccab-4edc-bd54-b2ee9267d614",
+      "scryfallId": "da7bc803-04b0-4030-9a69-1c89c6572eb1",
+      "name": "Lotus Cobra",
+      "layout": "normal",
+      "manaValue": 2,
+      "colorIdentity": [
+        "G"
+      ],
+      "keywords": [
+        "Landfall"
+      ],
+      "producedMana": [
+        "B",
+        "G",
+        "R",
+        "U",
+        "W"
+      ],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Lotus Cobra",
+          "manaCost": {
+            "raw": "{1}{G}",
+            "symbols": [
+              "1",
+              "G"
+            ],
+            "manaValue": 2
+          },
+          "colors": [
+            "G"
+          ],
+          "supertypes": [],
+          "types": [
+            "Creature"
+          ],
+          "subtypes": [
+            "Snake"
+          ],
+          "oracleText": "Landfall — Whenever a land you control enters, add one mana of any color.",
+          "power": {
+            "raw": "2",
+            "value": 2
+          },
+          "toughness": {
+            "raw": "1",
+            "value": 1
+          }
+        }
+      ],
+      "extra": {}
+    },
+    "mina-and-denn-wildborn": {
+      "oracleId": "e091718c-0c26-46d9-b694-f95effbac3e5",
+      "scryfallId": "d27ff523-0ff3-480d-ae95-ff5e04483e40",
+      "name": "Mina and Denn, Wildborn",
+      "layout": "normal",
+      "manaValue": 4,
+      "colorIdentity": [
+        "G",
+        "R"
+      ],
+      "keywords": [],
+      "producedMana": [],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Mina and Denn, Wildborn",
+          "manaCost": {
+            "raw": "{2}{R}{G}",
+            "symbols": [
+              "2",
+              "R",
+              "G"
+            ],
+            "manaValue": 4
+          },
+          "colors": [
+            "G",
+            "R"
+          ],
+          "supertypes": [
+            "Legendary"
+          ],
+          "types": [
+            "Creature"
+          ],
+          "subtypes": [
+            "Elf",
+            "Ally"
+          ],
+          "oracleText": "You may play an additional land on each of your turns.\n{R}{G}, Return a land you control to its owner's hand: Target creature gains trample until end of turn.",
+          "power": {
+            "raw": "4",
+            "value": 4
+          },
+          "toughness": {
+            "raw": "4",
+            "value": 4
+          }
+        }
+      ],
+      "extra": {}
+    },
+    "misty-rainforest": {
+      "oracleId": "09dd85aa-47bc-4713-a9b9-8b52ff2285ed",
+      "scryfallId": "c6cad746-a1dc-4739-9707-9c12c42e141a",
+      "name": "Misty Rainforest",
+      "layout": "normal",
+      "manaValue": 0,
+      "colorIdentity": [],
+      "keywords": [],
+      "producedMana": [],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Misty Rainforest",
+          "manaCost": null,
+          "colors": [],
+          "supertypes": [],
+          "types": [
+            "Land"
+          ],
+          "subtypes": [],
+          "oracleText": "{T}, Pay 1 life, Sacrifice this land: Search your library for a Forest or Island card, put it onto the battlefield, then shuffle."
+        }
+      ],
+      "extra": {}
+    },
+    "moraug-fury-of-akoum": {
+      "oracleId": "6288c0cb-cf32-4ae9-abf0-104ec71654fa",
+      "scryfallId": "fb04266a-ee41-4db3-99fa-bd8a333f1a61",
+      "name": "Moraug, Fury of Akoum",
+      "layout": "normal",
+      "manaValue": 6,
+      "colorIdentity": [
+        "R"
+      ],
+      "keywords": [
+        "Landfall"
+      ],
+      "producedMana": [],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Moraug, Fury of Akoum",
+          "manaCost": {
+            "raw": "{4}{R}{R}",
+            "symbols": [
+              "4",
+              "R",
+              "R"
+            ],
+            "manaValue": 6
+          },
+          "colors": [
+            "R"
+          ],
+          "supertypes": [
+            "Legendary"
+          ],
+          "types": [
+            "Creature"
+          ],
+          "subtypes": [
+            "Minotaur",
+            "Warrior"
+          ],
+          "oracleText": "Each creature you control gets +1/+0 for each time it has attacked this turn.\nLandfall — Whenever a land you control enters, if it's your main phase, there's an additional combat phase after this phase. At the beginning of that combat, untap all creatures you control.",
+          "power": {
+            "raw": "6",
+            "value": 6
+          },
+          "toughness": {
+            "raw": "6",
+            "value": 6
+          }
+        }
+      ],
+      "extra": {}
+    },
+    "mossfire-valley": {
+      "oracleId": "23bbd091-f6ff-4514-97aa-42c08164b4eb",
+      "scryfallId": "de5279fc-2532-4e66-bc44-ca395e106ab0",
+      "name": "Mossfire Valley",
+      "layout": "normal",
+      "manaValue": 0,
+      "colorIdentity": [
+        "G",
+        "R"
+      ],
+      "keywords": [],
+      "producedMana": [
+        "G",
+        "R"
+      ],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Mossfire Valley",
+          "manaCost": null,
+          "colors": [],
+          "supertypes": [],
+          "types": [
+            "Land"
+          ],
+          "subtypes": [],
+          "oracleText": "{1}, {T}: Add {R}{G}."
+        }
+      ],
+      "extra": {}
+    },
+    "mosswort-bridge": {
+      "oracleId": "7cb9e29f-835f-4155-a2a5-4b778866c773",
+      "scryfallId": "1490c0dc-06d6-45ee-af3c-2935b0ab1233",
+      "name": "Mosswort Bridge",
+      "layout": "normal",
+      "manaValue": 0,
+      "colorIdentity": [
+        "G"
+      ],
+      "keywords": [
+        "Hideaway"
+      ],
+      "producedMana": [
+        "G"
+      ],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Mosswort Bridge",
+          "manaCost": null,
+          "colors": [],
+          "supertypes": [],
+          "types": [
+            "Land"
+          ],
+          "subtypes": [],
+          "oracleText": "Hideaway 4 (When this land enters, look at the top four cards of your library, exile one face down, then put the rest on the bottom in a random order.)\nThis land enters tapped.\n{T}: Add {G}.\n{G}, {T}: You may play the exiled card without paying its mana cost if creatures you control have total power 10 or greater."
+        }
+      ],
+      "extra": {}
+    },
+    "mountain": {
+      "oracleId": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "scryfallId": "f7752159-06bd-4f6c-b3d2-c4c7616acfbb",
+      "name": "Mountain",
+      "layout": "normal",
+      "manaValue": 0,
+      "colorIdentity": [
+        "R"
+      ],
+      "keywords": [],
+      "producedMana": [
+        "R"
+      ],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Mountain",
+          "manaCost": null,
+          "colors": [],
+          "supertypes": [
+            "Basic"
+          ],
+          "types": [
+            "Land"
+          ],
+          "subtypes": [
+            "Mountain"
+          ],
+          "oracleText": "({T}: Add {R}.)"
+        }
+      ],
+      "extra": {}
+    },
+    "natural-order": {
+      "oracleId": "8c1fe337-375a-4add-93b6-0ac39ed72b4f",
+      "scryfallId": "bfe3329c-7faa-4925-b9d2-075a1ab27e80",
+      "name": "Natural Order",
+      "layout": "normal",
+      "manaValue": 4,
+      "colorIdentity": [
+        "G"
+      ],
+      "keywords": [],
+      "producedMana": [],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Natural Order",
+          "manaCost": {
+            "raw": "{2}{G}{G}",
+            "symbols": [
+              "2",
+              "G",
+              "G"
+            ],
+            "manaValue": 4
+          },
+          "colors": [
+            "G"
+          ],
+          "supertypes": [],
+          "types": [
+            "Sorcery"
+          ],
+          "subtypes": [],
+          "oracleText": "As an additional cost to cast this spell, sacrifice a green creature.\nSearch your library for a green creature card, put it onto the battlefield, then shuffle."
+        }
+      ],
+      "extra": {}
+    },
+    "ohran-frostfang": {
+      "oracleId": "b99ada26-9a61-4175-9fb8-15a106960220",
+      "scryfallId": "55fb93e6-d057-4b70-ad12-e98291fd4a2c",
+      "name": "Ohran Frostfang",
+      "layout": "normal",
+      "manaValue": 5,
+      "colorIdentity": [
+        "G"
+      ],
+      "keywords": [],
+      "producedMana": [],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Ohran Frostfang",
+          "manaCost": {
+            "raw": "{3}{G}{G}",
+            "symbols": [
+              "3",
+              "G",
+              "G"
+            ],
+            "manaValue": 5
+          },
+          "colors": [
+            "G"
+          ],
+          "supertypes": [
+            "Snow"
+          ],
+          "types": [
+            "Creature"
+          ],
+          "subtypes": [
+            "Snake"
+          ],
+          "oracleText": "Attacking creatures you control have deathtouch.\nWhenever a creature you control deals combat damage to a player, draw a card.",
+          "power": {
+            "raw": "2",
+            "value": 2
+          },
+          "toughness": {
+            "raw": "6",
+            "value": 6
+          }
+        }
+      ],
+      "extra": {}
+    },
+    "ojer-kaslem-deepest-growth-temple-of-cultivation": {
+      "oracleId": "eda11077-b2ce-408b-b982-def2da8fe599",
+      "scryfallId": "0cbc43a3-8cba-4988-9de1-c89aedd79ada",
+      "name": "Ojer Kaslem, Deepest Growth // Temple of Cultivation",
+      "layout": "transform",
+      "manaValue": 5,
+      "colorIdentity": [
+        "G"
+      ],
+      "keywords": [
+        "Transform",
+        "Trample"
+      ],
+      "producedMana": [
+        "G"
+      ],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Ojer Kaslem, Deepest Growth",
+          "manaCost": {
+            "raw": "{3}{G}{G}",
+            "symbols": [
+              "3",
+              "G",
+              "G"
+            ],
+            "manaValue": 5
+          },
+          "colors": [
+            "G"
+          ],
+          "supertypes": [
+            "Legendary"
+          ],
+          "types": [
+            "Creature"
+          ],
+          "subtypes": [
+            "God"
+          ],
+          "oracleText": "Trample\nWhenever Ojer Kaslem deals combat damage to a player, reveal that many cards from the top of your library. You may put a creature card and/or a land card from among them onto the battlefield. Put the rest on the bottom in a random order.\nWhen Ojer Kaslem dies, return it to the battlefield tapped and transformed under its owner's control.",
+          "power": {
+            "raw": "6",
+            "value": 6
+          },
+          "toughness": {
+            "raw": "5",
+            "value": 5
+          }
+        },
+        {
+          "name": "Temple of Cultivation",
+          "manaCost": null,
+          "colors": [],
+          "supertypes": [],
+          "types": [
+            "Land"
+          ],
+          "subtypes": [],
+          "oracleText": "(Transforms from Ojer Kaslem, Deepest Growth.)\n{T}: Add {G}.\n{2}{G}, {T}: Transform this land. Activate only if you control ten or more permanents and only as a sorcery."
+        }
+      ],
+      "extra": {}
+    },
+    "overwhelming-stampede": {
+      "oracleId": "e1e96802-fd0c-41f1-aa21-3287d75a0e88",
+      "scryfallId": "6996b9c4-e78c-4970-91c7-9025a0a4f670",
+      "name": "Overwhelming Stampede",
+      "layout": "normal",
+      "manaValue": 5,
+      "colorIdentity": [
+        "G"
+      ],
+      "keywords": [],
+      "producedMana": [],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Overwhelming Stampede",
+          "manaCost": {
+            "raw": "{3}{G}{G}",
+            "symbols": [
+              "3",
+              "G",
+              "G"
+            ],
+            "manaValue": 5
+          },
+          "colors": [
+            "G"
+          ],
+          "supertypes": [],
+          "types": [
+            "Sorcery"
+          ],
+          "subtypes": [],
+          "oracleText": "Until end of turn, creatures you control gain trample and get +X/+X, where X is the greatest power among creatures you control."
+        }
+      ],
+      "extra": {}
+    },
+    "party-thrasher": {
+      "oracleId": "03cd7583-d054-4359-8c94-7776c54198ed",
+      "scryfallId": "b7f8bb8d-c46a-4531-9525-6981a222b468",
+      "name": "Party Thrasher",
+      "layout": "normal",
+      "manaValue": 2,
+      "colorIdentity": [
+        "R"
+      ],
+      "keywords": [],
+      "producedMana": [],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Party Thrasher",
+          "manaCost": {
+            "raw": "{1}{R}",
+            "symbols": [
+              "1",
+              "R"
+            ],
+            "manaValue": 2
+          },
+          "colors": [
+            "R"
+          ],
+          "supertypes": [],
+          "types": [
+            "Creature"
+          ],
+          "subtypes": [
+            "Lizard",
+            "Wizard"
+          ],
+          "oracleText": "Noncreature spells you cast from exile have convoke. (Each creature you tap while casting a noncreature spell from exile pays for {1} or one mana of that creature's color.)\nAt the beginning of your first main phase, you may discard a card. If you do, exile the top two cards of your library, then choose one of them. You may play that card this turn.",
+          "power": {
+            "raw": "1",
+            "value": 1
+          },
+          "toughness": {
+            "raw": "4",
+            "value": 4
+          }
+        }
+      ],
+      "extra": {}
+    },
+    "port-razer": {
+      "oracleId": "653e4b68-3184-4352-ac91-127f7e6d7c12",
+      "scryfallId": "eb32429a-7ef9-418f-baf8-fed9aa010c9e",
+      "name": "Port Razer",
+      "layout": "normal",
+      "manaValue": 5,
+      "colorIdentity": [
+        "R"
+      ],
+      "keywords": [],
+      "producedMana": [],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Port Razer",
+          "manaCost": {
+            "raw": "{3}{R}{R}",
+            "symbols": [
+              "3",
+              "R",
+              "R"
+            ],
+            "manaValue": 5
+          },
+          "colors": [
+            "R"
+          ],
+          "supertypes": [],
+          "types": [
+            "Creature"
+          ],
+          "subtypes": [
+            "Orc",
+            "Pirate"
+          ],
+          "oracleText": "Whenever this creature deals combat damage to a player, untap each creature you control. After this phase, there is an additional combat phase.\nThis creature can't attack a player it has already attacked this turn.",
+          "power": {
+            "raw": "4",
+            "value": 4
+          },
+          "toughness": {
+            "raw": "4",
+            "value": 4
+          }
+        }
+      ],
+      "extra": {}
+    },
+    "professional-face-breaker": {
+      "oracleId": "04152e7a-969c-4858-841b-0a569a9fc1bf",
+      "scryfallId": "17d48e42-dbc7-4253-8279-0f7b85e0a688",
+      "name": "Professional Face-Breaker",
+      "layout": "normal",
+      "manaValue": 3,
+      "colorIdentity": [
+        "R"
+      ],
+      "keywords": [
+        "Treasure",
+        "Menace"
+      ],
+      "producedMana": [],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Professional Face-Breaker",
+          "manaCost": {
+            "raw": "{2}{R}",
+            "symbols": [
+              "2",
+              "R"
+            ],
+            "manaValue": 3
+          },
+          "colors": [
+            "R"
+          ],
+          "supertypes": [],
+          "types": [
+            "Creature"
+          ],
+          "subtypes": [
+            "Human",
+            "Warrior"
+          ],
+          "oracleText": "Menace\nWhenever one or more creatures you control deal combat damage to a player, create a Treasure token.\nSacrifice a Treasure: Exile the top card of your library. You may play that card this turn.",
+          "power": {
+            "raw": "2",
+            "value": 2
+          },
+          "toughness": {
+            "raw": "3",
+            "value": 3
+          }
+        }
+      ],
+      "extra": {}
+    },
+    "purphoros-bronze-blooded": {
+      "oracleId": "6728b9d0-d3ab-4ba3-af13-63cb83e0ed99",
+      "scryfallId": "176596fd-fc6d-46ae-a64d-d9147430fe0f",
+      "name": "Purphoros, Bronze-Blooded",
+      "layout": "normal",
+      "manaValue": 5,
+      "colorIdentity": [
+        "R"
+      ],
+      "keywords": [
+        "Indestructible"
+      ],
+      "producedMana": [],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Purphoros, Bronze-Blooded",
+          "manaCost": {
+            "raw": "{4}{R}",
+            "symbols": [
+              "4",
+              "R"
+            ],
+            "manaValue": 5
+          },
+          "colors": [
+            "R"
+          ],
+          "supertypes": [
+            "Legendary"
+          ],
+          "types": [
+            "Enchantment",
+            "Creature"
+          ],
+          "subtypes": [
+            "God"
+          ],
+          "oracleText": "Indestructible\nAs long as your devotion to red is less than five, Purphoros isn't a creature.\nOther creatures you control have haste.\n{2}{R}: You may put a red creature card or an artifact creature card from your hand onto the battlefield. Sacrifice it at the beginning of the next end step.",
+          "power": {
+            "raw": "7",
+            "value": 7
+          },
+          "toughness": {
+            "raw": "6",
+            "value": 6
+          }
+        }
+      ],
+      "extra": {}
+    },
+    "ragavan-nimble-pilferer": {
+      "oracleId": "37108cd4-bbab-4ce3-9ed6-f60e8422e703",
+      "scryfallId": "8d27e717-8bda-44dc-90b9-a6f7029c7b93",
+      "name": "Ragavan, Nimble Pilferer",
+      "layout": "normal",
+      "manaValue": 1,
+      "colorIdentity": [
+        "R"
+      ],
+      "keywords": [
+        "Treasure",
+        "Dash"
+      ],
+      "producedMana": [],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Ragavan, Nimble Pilferer",
+          "manaCost": {
+            "raw": "{R}",
+            "symbols": [
+              "R"
+            ],
+            "manaValue": 1
+          },
+          "colors": [
+            "R"
+          ],
+          "supertypes": [
+            "Legendary"
+          ],
+          "types": [
+            "Creature"
+          ],
+          "subtypes": [
+            "Monkey",
+            "Pirate"
+          ],
+          "oracleText": "Whenever Ragavan deals combat damage to a player, create a Treasure token and exile the top card of that player's library. Until end of turn, you may cast that card.\nDash {1}{R} (You may cast this spell for its dash cost. If you do, it gains haste, and it's returned from the battlefield to its owner's hand at the beginning of the next end step.)",
+          "power": {
+            "raw": "2",
+            "value": 2
+          },
+          "toughness": {
+            "raw": "1",
+            "value": 1
+          }
+        }
+      ],
+      "extra": {}
+    },
+    "raph-mikey-troublemakers": {
+      "oracleId": "82563a5f-cae4-4ece-876c-0df245d2dc58",
+      "scryfallId": "8795fba4-0ff3-4c04-a81c-60408608a00c",
+      "name": "Raph & Mikey, Troublemakers",
+      "layout": "normal",
+      "manaValue": 7,
+      "colorIdentity": [
+        "G",
+        "R"
+      ],
+      "keywords": [
+        "Haste",
+        "Trample"
+      ],
+      "producedMana": [],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Raph & Mikey, Troublemakers",
+          "manaCost": {
+            "raw": "{5}{R/G}{R/G}",
+            "symbols": [
+              "5",
+              "R/G",
+              "R/G"
+            ],
+            "manaValue": 7
+          },
+          "colors": [
+            "G",
+            "R"
+          ],
+          "supertypes": [
+            "Legendary"
+          ],
+          "types": [
+            "Creature"
+          ],
+          "subtypes": [
+            "Mutant",
+            "Ninja",
+            "Turtle"
+          ],
+          "oracleText": "Trample, haste\nWhenever Raph & Mikey attack, reveal cards from the top of your library until you reveal a creature card. Put that card onto the battlefield tapped and attacking and the rest on the bottom of your library in a random order.",
+          "power": {
+            "raw": "7",
+            "value": 7
+          },
+          "toughness": {
+            "raw": "7",
+            "value": 7
+          }
+        }
+      ],
+      "extra": {}
+    },
+    "relentless-assault": {
+      "oracleId": "dc1c0e8c-d0c1-445c-968f-7dec91e5d5fc",
+      "scryfallId": "97622209-9357-4347-8961-f77f8d2389d8",
+      "name": "Relentless Assault",
+      "layout": "normal",
+      "manaValue": 4,
+      "colorIdentity": [
+        "R"
+      ],
+      "keywords": [],
+      "producedMana": [],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Relentless Assault",
+          "manaCost": {
+            "raw": "{2}{R}{R}",
+            "symbols": [
+              "2",
+              "R",
+              "R"
+            ],
+            "manaValue": 4
+          },
+          "colors": [
+            "R"
+          ],
+          "supertypes": [],
+          "types": [
+            "Sorcery"
+          ],
+          "subtypes": [],
+          "oracleText": "Untap all creatures that attacked this turn. After this main phase, there is an additional combat phase followed by an additional main phase."
+        }
+      ],
+      "extra": {}
+    },
+    "rhythm-of-the-wild": {
+      "oracleId": "acfa77fd-3610-4f12-9c3c-bd860ce91700",
+      "scryfallId": "c2a6453e-a373-44ec-807a-15c0c8b1af57",
+      "name": "Rhythm of the Wild",
+      "layout": "normal",
+      "manaValue": 3,
+      "colorIdentity": [
+        "G",
+        "R"
+      ],
+      "keywords": [],
+      "producedMana": [],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Rhythm of the Wild",
+          "manaCost": {
+            "raw": "{1}{R}{G}",
+            "symbols": [
+              "1",
+              "R",
+              "G"
+            ],
+            "manaValue": 3
+          },
+          "colors": [
+            "G",
+            "R"
+          ],
+          "supertypes": [],
+          "types": [
+            "Enchantment"
+          ],
+          "subtypes": [],
+          "oracleText": "Creature spells you control can't be countered.\nNontoken creatures you control have riot. (They enter with your choice of a +1/+1 counter or haste.)"
+        }
+      ],
+      "extra": {}
+    },
+    "rishkars-expertise": {
+      "oracleId": "97407cd0-2bd2-4074-94d3-4ec3d243fa78",
+      "scryfallId": "a28ab6cc-d065-495c-a76c-7996a0e4d14d",
+      "name": "Rishkar's Expertise",
+      "layout": "normal",
+      "manaValue": 6,
+      "colorIdentity": [
+        "G"
+      ],
+      "keywords": [],
+      "producedMana": [],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Rishkar's Expertise",
+          "manaCost": {
+            "raw": "{4}{G}{G}",
+            "symbols": [
+              "4",
+              "G",
+              "G"
+            ],
+            "manaValue": 6
+          },
+          "colors": [
+            "G"
+          ],
+          "supertypes": [],
+          "types": [
+            "Sorcery"
+          ],
+          "subtypes": [],
+          "oracleText": "Draw cards equal to the greatest power among creatures you control.\nYou may cast a spell with mana value 5 or less from your hand without paying its mana cost."
+        }
+      ],
+      "extra": {}
+    },
+    "rockfall-vale": {
+      "oracleId": "185c70c1-8403-4ae5-b45d-3679d4ee092a",
+      "scryfallId": "dcdea659-ecaf-4abe-be0f-64e105abb104",
+      "name": "Rockfall Vale",
+      "layout": "normal",
+      "manaValue": 0,
+      "colorIdentity": [
+        "G",
+        "R"
+      ],
+      "keywords": [],
+      "producedMana": [
+        "G",
+        "R"
+      ],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Rockfall Vale",
+          "manaCost": null,
+          "colors": [],
+          "supertypes": [],
+          "types": [
+            "Land"
+          ],
+          "subtypes": [],
+          "oracleText": "This land enters tapped unless you control two or more other lands.\n{T}: Add {R} or {G}."
+        }
+      ],
+      "extra": {}
+    },
+    "rogues-passage": {
+      "oracleId": "f29dc596-2121-4421-8463-15f6c2e8b9b3",
+      "scryfallId": "335444f0-0848-4c17-b056-56d4fc876a58",
+      "name": "Rogue's Passage",
+      "layout": "normal",
+      "manaValue": 0,
+      "colorIdentity": [],
+      "keywords": [],
+      "producedMana": [
+        "C"
+      ],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Rogue's Passage",
+          "manaCost": null,
+          "colors": [],
+          "supertypes": [],
+          "types": [
+            "Land"
+          ],
+          "subtypes": [],
+          "oracleText": "{T}: Add {C}.\n{4}, {T}: Target creature can't be blocked this turn."
+        }
+      ],
+      "extra": {}
+    },
+    "rootbound-crag": {
+      "oracleId": "9516c4c1-d72d-434f-97e1-6a862434a169",
+      "scryfallId": "42d174e5-b8c2-45eb-8e08-1b94fc27cbee",
+      "name": "Rootbound Crag",
+      "layout": "normal",
+      "manaValue": 0,
+      "colorIdentity": [
+        "G",
+        "R"
+      ],
+      "keywords": [],
+      "producedMana": [
+        "G",
+        "R"
+      ],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Rootbound Crag",
+          "manaCost": null,
+          "colors": [],
+          "supertypes": [],
+          "types": [
+            "Land"
+          ],
+          "subtypes": [],
+          "oracleText": "This land enters tapped unless you control a Mountain or a Forest.\n{T}: Add {R} or {G}."
+        }
+      ],
+      "extra": {}
+    },
+    "selvala-heart-of-the-wilds": {
+      "oracleId": "1d725121-e50c-42f0-9128-56802f07c89e",
+      "scryfallId": "fb87782d-e9c7-440b-bd96-aa043d18e185",
+      "name": "Selvala, Heart of the Wilds",
+      "layout": "normal",
+      "manaValue": 3,
+      "colorIdentity": [
+        "G"
+      ],
+      "keywords": [],
+      "producedMana": [
+        "B",
+        "G",
+        "R",
+        "U",
+        "W"
+      ],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Selvala, Heart of the Wilds",
+          "manaCost": {
+            "raw": "{1}{G}{G}",
+            "symbols": [
+              "1",
+              "G",
+              "G"
+            ],
+            "manaValue": 3
+          },
+          "colors": [
+            "G"
+          ],
+          "supertypes": [
+            "Legendary"
+          ],
+          "types": [
+            "Creature"
+          ],
+          "subtypes": [
+            "Elf",
+            "Scout"
+          ],
+          "oracleText": "Whenever another creature enters, its controller may draw a card if its power is greater than each other creature's power.\n{G}, {T}: Add X mana in any combination of colors, where X is the greatest power among creatures you control.",
+          "power": {
+            "raw": "2",
+            "value": 2
+          },
+          "toughness": {
+            "raw": "3",
+            "value": 3
+          }
+        }
+      ],
+      "extra": {}
+    },
+    "sol-ring": {
+      "oracleId": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "scryfallId": "193a5688-9e9b-48f4-9904-53134ec73c97",
+      "name": "Sol Ring",
+      "layout": "normal",
+      "manaValue": 1,
+      "colorIdentity": [],
+      "keywords": [],
+      "producedMana": [
+        "C"
+      ],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Sol Ring",
+          "manaCost": {
+            "raw": "{1}",
+            "symbols": [
+              "1"
+            ],
+            "manaValue": 1
+          },
+          "colors": [],
+          "supertypes": [],
+          "types": [
+            "Artifact"
+          ],
+          "subtypes": [],
+          "oracleText": "{T}: Add {C}{C}."
+        }
+      ],
+      "extra": {}
+    },
+    "stomping-ground": {
+      "oracleId": "16052b52-ade1-406f-a06b-ce7ea607fb63",
+      "scryfallId": "64ab23f3-01ae-4c06-967a-f7f1a9a99dec",
+      "name": "Stomping Ground",
+      "layout": "normal",
+      "manaValue": 0,
+      "colorIdentity": [
+        "G",
+        "R"
+      ],
+      "keywords": [],
+      "producedMana": [
+        "G",
+        "R"
+      ],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Stomping Ground",
+          "manaCost": null,
+          "colors": [],
+          "supertypes": [],
+          "types": [
+            "Land"
+          ],
+          "subtypes": [
+            "Mountain",
+            "Forest"
+          ],
+          "oracleText": "({T}: Add {R} or {G}.)\nAs this land enters, you may pay 2 life. If you don't, it enters tapped."
+        }
+      ],
+      "extra": {}
+    },
+    "sylvan-library": {
+      "oracleId": "92eed395-62ca-4293-882b-8565c40daab5",
+      "scryfallId": "4ffcef6f-4498-4f2a-8557-caaecb5593a3",
+      "name": "Sylvan Library",
+      "layout": "normal",
+      "manaValue": 2,
+      "colorIdentity": [
+        "G"
+      ],
+      "keywords": [],
+      "producedMana": [],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Sylvan Library",
+          "manaCost": {
+            "raw": "{1}{G}",
+            "symbols": [
+              "1",
+              "G"
+            ],
+            "manaValue": 2
+          },
+          "colors": [
+            "G"
+          ],
+          "supertypes": [],
+          "types": [
+            "Enchantment"
+          ],
+          "subtypes": [],
+          "oracleText": "At the beginning of your draw step, you may draw two additional cards. If you do, choose two cards in your hand drawn this turn. For each of those cards, pay 4 life or put the card on top of your library."
+        }
+      ],
+      "extra": {}
+    },
+    "sylvan-primordial": {
+      "oracleId": "52b88034-bf0f-4d29-b776-40ce421f1107",
+      "scryfallId": "0483c869-38dc-4b0b-82f3-dd08a1ab985f",
+      "name": "Sylvan Primordial",
+      "layout": "normal",
+      "manaValue": 7,
+      "colorIdentity": [
+        "G"
+      ],
+      "keywords": [
+        "Reach"
+      ],
+      "producedMana": [],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Sylvan Primordial",
+          "manaCost": {
+            "raw": "{5}{G}{G}",
+            "symbols": [
+              "5",
+              "G",
+              "G"
+            ],
+            "manaValue": 7
+          },
+          "colors": [
+            "G"
+          ],
+          "supertypes": [],
+          "types": [
+            "Creature"
+          ],
+          "subtypes": [
+            "Avatar"
+          ],
+          "oracleText": "Reach\nWhen this creature enters, for each opponent, destroy target noncreature permanent that player controls. Search your library for up to X Forest cards, where X is the number of permanents destroyed this way, put those cards onto the battlefield tapped, then shuffle.",
+          "power": {
+            "raw": "6",
+            "value": 6
+          },
+          "toughness": {
+            "raw": "8",
+            "value": 8
+          }
+        }
+      ],
+      "extra": {}
+    },
+    "tamiyos-safekeeping": {
+      "oracleId": "bb2b324c-970a-4920-884e-c92ba49669f0",
+      "scryfallId": "fd4b7ee2-de65-4288-872d-486065a4f226",
+      "name": "Tamiyo's Safekeeping",
+      "layout": "normal",
+      "manaValue": 1,
+      "colorIdentity": [
+        "G"
+      ],
+      "keywords": [],
+      "producedMana": [],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Tamiyo's Safekeeping",
+          "manaCost": {
+            "raw": "{G}",
+            "symbols": [
+              "G"
+            ],
+            "manaValue": 1
+          },
+          "colors": [
+            "G"
+          ],
+          "supertypes": [],
+          "types": [
+            "Instant"
+          ],
+          "subtypes": [],
+          "oracleText": "Target permanent you control gains hexproof and indestructible until end of turn. You gain 2 life. (A permanent with hexproof and indestructible can't be the target of spells or abilities your opponents control. Damage and effects that say \"destroy\" don't destroy it.)"
+        }
+      ],
+      "extra": {}
+    },
+    "terramorphic-expanse": {
+      "oracleId": "1bd3e453-aa21-4ee6-95c2-d6d920ee8e7a",
+      "scryfallId": "719704eb-04b2-4e2f-9954-50f77dd9bf08",
+      "name": "Terramorphic Expanse",
+      "layout": "normal",
+      "manaValue": 0,
+      "colorIdentity": [],
+      "keywords": [],
+      "producedMana": [],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Terramorphic Expanse",
+          "manaCost": null,
+          "colors": [],
+          "supertypes": [],
+          "types": [
+            "Land"
+          ],
+          "subtypes": [],
+          "oracleText": "{T}, Sacrifice this land: Search your library for a basic land card, put it onto the battlefield tapped, then shuffle."
+        }
+      ],
+      "extra": {}
+    },
+    "the-great-henge": {
+      "oracleId": "78427103-9543-41fb-b6d4-72963fe87275",
+      "scryfallId": "190ab58b-88cc-4baf-a843-d1b2710c14a8",
+      "name": "The Great Henge",
+      "layout": "normal",
+      "manaValue": 9,
+      "colorIdentity": [
+        "G"
+      ],
+      "keywords": [],
+      "producedMana": [
+        "G"
+      ],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "The Great Henge",
+          "manaCost": {
+            "raw": "{7}{G}{G}",
+            "symbols": [
+              "7",
+              "G",
+              "G"
+            ],
+            "manaValue": 9
+          },
+          "colors": [
+            "G"
+          ],
+          "supertypes": [
+            "Legendary"
+          ],
+          "types": [
+            "Artifact"
+          ],
+          "subtypes": [],
+          "oracleText": "This spell costs {X} less to cast, where X is the greatest power among creatures you control.\n{T}: Add {G}{G}. You gain 2 life.\nWhenever a nontoken creature you control enters, put a +1/+1 counter on it and draw a card."
+        }
+      ],
+      "extra": {}
+    },
+    "thornspire-verge": {
+      "oracleId": "e861bc08-4f0b-4d22-9b85-9d20227fd5b4",
+      "scryfallId": "7e1cdc03-6faa-4138-9a52-caafbe34fb59",
+      "name": "Thornspire Verge",
+      "layout": "normal",
+      "manaValue": 0,
+      "colorIdentity": [
+        "G",
+        "R"
+      ],
+      "keywords": [],
+      "producedMana": [
+        "G",
+        "R"
+      ],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Thornspire Verge",
+          "manaCost": null,
+          "colors": [],
+          "supertypes": [],
+          "types": [
+            "Land"
+          ],
+          "subtypes": [],
+          "oracleText": "{T}: Add {R}.\n{T}: Add {G}. Activate only if you control a Mountain or a Forest."
+        }
+      ],
+      "extra": {}
+    },
+    "toski-bearer-of-secrets": {
+      "oracleId": "a8e707ec-ce77-4bc5-8c76-5ea3e81e8c7f",
+      "scryfallId": "63e08eb1-de6e-4f31-a523-86b1e013b1ca",
+      "name": "Toski, Bearer of Secrets",
+      "layout": "normal",
+      "manaValue": 4,
+      "colorIdentity": [
+        "G"
+      ],
+      "keywords": [
+        "Indestructible"
+      ],
+      "producedMana": [],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Toski, Bearer of Secrets",
+          "manaCost": {
+            "raw": "{3}{G}",
+            "symbols": [
+              "3",
+              "G"
+            ],
+            "manaValue": 4
+          },
+          "colors": [
+            "G"
+          ],
+          "supertypes": [
+            "Legendary"
+          ],
+          "types": [
+            "Creature"
+          ],
+          "subtypes": [
+            "Squirrel"
+          ],
+          "oracleText": "This spell can't be countered.\nIndestructible\nToski attacks each combat if able.\nWhenever a creature you control deals combat damage to a player, draw a card.",
+          "power": {
+            "raw": "1",
+            "value": 1
+          },
+          "toughness": {
+            "raw": "1",
+            "value": 1
+          }
+        }
+      ],
+      "extra": {}
+    },
+    "tyvars-stand": {
+      "oracleId": "4247b667-a0a8-4995-97c7-622d20132f7d",
+      "scryfallId": "b6ab0855-782a-498c-a885-b3ab3d1bb362",
+      "name": "Tyvar's Stand",
+      "layout": "normal",
+      "manaValue": 1,
+      "colorIdentity": [
+        "G"
+      ],
+      "keywords": [],
+      "producedMana": [],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Tyvar's Stand",
+          "manaCost": {
+            "raw": "{X}{G}",
+            "symbols": [
+              "X",
+              "G"
+            ],
+            "manaValue": 1
+          },
+          "colors": [
+            "G"
+          ],
+          "supertypes": [],
+          "types": [
+            "Instant"
+          ],
+          "subtypes": [],
+          "oracleText": "Target creature you control gets +X/+X and gains hexproof and indestructible until end of turn. (It can't be the target of spells or abilities your opponents control. Damage and effects that say \"destroy\" don't destroy it.)"
+        }
+      ],
+      "extra": {}
+    },
+    "ulvenwald-hydra": {
+      "oracleId": "40b85f70-78b6-427a-9fb9-c3a72b8528ed",
+      "scryfallId": "0700d1c1-faab-4a1a-b55d-a2fa4582a2b4",
+      "name": "Ulvenwald Hydra",
+      "layout": "normal",
+      "manaValue": 6,
+      "colorIdentity": [
+        "G"
+      ],
+      "keywords": [
+        "Reach"
+      ],
+      "producedMana": [],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Ulvenwald Hydra",
+          "manaCost": {
+            "raw": "{4}{G}{G}",
+            "symbols": [
+              "4",
+              "G",
+              "G"
+            ],
+            "manaValue": 6
+          },
+          "colors": [
+            "G"
+          ],
+          "supertypes": [],
+          "types": [
+            "Creature"
+          ],
+          "subtypes": [
+            "Hydra"
+          ],
+          "oracleText": "Reach\nUlvenwald Hydra's power and toughness are each equal to the number of lands you control.\nWhen this creature enters, you may search your library for a land card, put it onto the battlefield tapped, then shuffle.",
+          "power": {
+            "raw": "*",
+            "value": null
+          },
+          "toughness": {
+            "raw": "*",
+            "value": null
+          }
+        }
+      ],
+      "extra": {}
+    },
+    "utopia-sprawl": {
+      "oracleId": "00d8efa6-a2d9-4249-8da7-b45173675329",
+      "scryfallId": "5f04c8a2-dcdd-4e87-85d3-9841561cdcdf",
+      "name": "Utopia Sprawl",
+      "layout": "normal",
+      "manaValue": 1,
+      "colorIdentity": [
+        "G"
+      ],
+      "keywords": [
+        "Enchant"
+      ],
+      "producedMana": [
+        "B",
+        "G",
+        "R",
+        "U",
+        "W"
+      ],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Utopia Sprawl",
+          "manaCost": {
+            "raw": "{G}",
+            "symbols": [
+              "G"
+            ],
+            "manaValue": 1
+          },
+          "colors": [
+            "G"
+          ],
+          "supertypes": [],
+          "types": [
+            "Enchantment"
+          ],
+          "subtypes": [
+            "Aura"
+          ],
+          "oracleText": "Enchant Forest\nAs this Aura enters, choose a color.\nWhenever enchanted Forest is tapped for mana, its controller adds an additional one mana of the chosen color."
+        }
+      ],
+      "extra": {}
+    },
+    "verdant-catacombs": {
+      "oracleId": "67d60b24-d429-4ded-90d9-06e49f28c396",
+      "scryfallId": "981b3a2e-de94-428d-8e5d-5a7ba6afe4a2",
+      "name": "Verdant Catacombs",
+      "layout": "normal",
+      "manaValue": 0,
+      "colorIdentity": [],
+      "keywords": [],
+      "producedMana": [],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Verdant Catacombs",
+          "manaCost": null,
+          "colors": [],
+          "supertypes": [],
+          "types": [
+            "Land"
+          ],
+          "subtypes": [],
+          "oracleText": "{T}, Pay 1 life, Sacrifice this land: Search your library for a Swamp or Forest card, put it onto the battlefield, then shuffle."
+        }
+      ],
+      "extra": {}
+    },
+    "vorinclex-voice-of-hunger": {
+      "oracleId": "dbf0ad03-ab31-49d2-89b1-05b45948a61f",
+      "scryfallId": "6aebcc3b-504e-40fc-b232-a2aa21a0521b",
+      "name": "Vorinclex, Voice of Hunger",
+      "layout": "normal",
+      "manaValue": 8,
+      "colorIdentity": [
+        "G"
+      ],
+      "keywords": [
+        "Trample"
+      ],
+      "producedMana": [
+        "B",
+        "G",
+        "R",
+        "U",
+        "W"
+      ],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Vorinclex, Voice of Hunger",
+          "manaCost": {
+            "raw": "{6}{G}{G}",
+            "symbols": [
+              "6",
+              "G",
+              "G"
+            ],
+            "manaValue": 8
+          },
+          "colors": [
+            "G"
+          ],
+          "supertypes": [
+            "Legendary"
+          ],
+          "types": [
+            "Creature"
+          ],
+          "subtypes": [
+            "Phyrexian",
+            "Praetor"
+          ],
+          "oracleText": "Trample\nWhenever you tap a land for mana, add one mana of any type that land produced.\nWhenever an opponent taps a land for mana, that land doesn't untap during its controller's next untap step.",
+          "power": {
+            "raw": "7",
+            "value": 7
+          },
+          "toughness": {
+            "raw": "6",
+            "value": 6
+          }
+        }
+      ],
+      "extra": {}
+    },
+    "wild-growth": {
+      "oracleId": "706ae742-1807-44b7-a4fa-f2e26f61519a",
+      "scryfallId": "c2a0d555-8ebe-4bce-994f-42e6a123f826",
+      "name": "Wild Growth",
+      "layout": "normal",
+      "manaValue": 1,
+      "colorIdentity": [
+        "G"
+      ],
+      "keywords": [
+        "Enchant"
+      ],
+      "producedMana": [
+        "G"
+      ],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Wild Growth",
+          "manaCost": {
+            "raw": "{G}",
+            "symbols": [
+              "G"
+            ],
+            "manaValue": 1
+          },
+          "colors": [
+            "G"
+          ],
+          "supertypes": [],
+          "types": [
+            "Enchantment"
+          ],
+          "subtypes": [
+            "Aura"
+          ],
+          "oracleText": "Enchant land\nWhenever enchanted land is tapped for mana, its controller adds an additional {G}."
+        }
+      ],
+      "extra": {}
+    },
+    "windswept-heath": {
+      "oracleId": "29737a60-3ebd-40d9-b935-c4f54b90d45d",
+      "scryfallId": "bd1d13f7-fd38-4f0b-a8e0-1eac78668117",
+      "name": "Windswept Heath",
+      "layout": "normal",
+      "manaValue": 0,
+      "colorIdentity": [],
+      "keywords": [],
+      "producedMana": [],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Windswept Heath",
+          "manaCost": null,
+          "colors": [],
+          "supertypes": [],
+          "types": [
+            "Land"
+          ],
+          "subtypes": [],
+          "oracleText": "{T}, Pay 1 life, Sacrifice this land: Search your library for a Forest or Plains card, put it onto the battlefield, then shuffle."
+        }
+      ],
+      "extra": {}
+    },
+    "wooded-foothills": {
+      "oracleId": "6587a463-a108-4854-b6d1-944e89b8c8a4",
+      "scryfallId": "4e11ea8a-f895-438d-a3b7-f070238e4161",
+      "name": "Wooded Foothills",
+      "layout": "normal",
+      "manaValue": 0,
+      "colorIdentity": [],
+      "keywords": [],
+      "producedMana": [],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Wooded Foothills",
+          "manaCost": null,
+          "colors": [],
+          "supertypes": [],
+          "types": [
+            "Land"
+          ],
+          "subtypes": [],
+          "oracleText": "{T}, Pay 1 life, Sacrifice this land: Search your library for a Mountain or Forest card, put it onto the battlefield, then shuffle."
+        }
+      ],
+      "extra": {}
+    },
+    "yavimaya-cradle-of-growth": {
+      "oracleId": "8dd5f5af-d2d8-4356-8617-8381081b930c",
+      "scryfallId": "8a12b4f7-8f6b-4a3c-9114-825e1b2099a0",
+      "name": "Yavimaya, Cradle of Growth",
+      "layout": "normal",
+      "manaValue": 0,
+      "colorIdentity": [],
+      "keywords": [],
+      "producedMana": [
+        "G"
+      ],
+      "commanderLegality": "legal",
+      "faces": [
+        {
+          "name": "Yavimaya, Cradle of Growth",
+          "manaCost": null,
+          "colors": [],
+          "supertypes": [
+            "Legendary"
+          ],
+          "types": [
+            "Land"
+          ],
+          "subtypes": [],
+          "oracleText": "Each land is a Forest in addition to its other land types."
+        }
+      ],
+      "extra": {}
+    }
+  }
+}

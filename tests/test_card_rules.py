@@ -7,7 +7,7 @@ from magic3.engine.rules import ClipsRules, card_file, coverage
 from magic3.importer.deck import card_key
 from tests.test_engine import REAL_DECK, names, run
 
-DECK = json.loads(REAL_DECK.read_text())
+DECK = json.loads(REAL_DECK.read_text(encoding="utf-8"))
 
 
 class CardTest(unittest.TestCase):
@@ -325,10 +325,10 @@ class CoverageTest(unittest.TestCase):
 
     def test_rules_written_for_old_text_are_not_used(self):
         changed = json.loads(json.dumps(DECK))
-        changed["cards"]["gyre-sage"]["faces"][0]["oracleText"] += " New words."
-        self.assertEqual(coverage(changed)["outdated"], ["Gyre Sage"])
-        self.assertFalse(ClipsRules([changed]).covers("gyre-sage"))
-        self.assertTrue(ClipsRules([DECK]).covers("gyre-sage"))
+        changed["cards"]["inspiring-call"]["faces"][0]["oracleText"] += " New words."
+        self.assertEqual(coverage(changed)["outdated"], ["Inspiring Call"])
+        self.assertFalse(ClipsRules([changed]).covers("inspiring-call"))
+        self.assertTrue(ClipsRules([DECK]).covers("inspiring-call"))
 
     def test_only_rules_for_cards_in_the_decks_are_loaded(self):
         small = {**DECK, "cards": {"gyre-sage": DECK["cards"]["gyre-sage"]}}
@@ -336,7 +336,8 @@ class CoverageTest(unittest.TestCase):
 
     def test_every_rule_file_belongs_to_a_card_in_the_deck(self):
         faces = {card_key(f["name"]) for c in DECK["cards"].values() for f in c["faces"]}
-        self.assertLessEqual({p.stem for p in card_file("x").parent.glob("*.clp")}, faces)
+        others = {"space-beleren", "necromancy"}  # the only card with space sculptor (rule 704.5u), and one in another deck
+        self.assertLessEqual({p.stem for p in card_file("x").parent.glob("*.clp")}, faces | others)
 
 
 if __name__ == "__main__":

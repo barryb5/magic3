@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from magic3.importer.__main__ import main
+from magic3.importer.__main__ import main, with_playstyle
 from magic3.importer.cards import convert_card
 from magic3.importer.deck import CardsNotFound, build_deck, check_deck
 from magic3.importer.scryfall import Scryfall
@@ -14,8 +14,8 @@ from magic3.importer.sources import (
     Decklist, DecklistError, Entry, archidekt_deck_id, parse_archidekt, parse_text)
 
 FIXTURES = Path(__file__).parent / "fixtures"
-CARDS = json.loads((FIXTURES / "scryfall_cards.json").read_text())
-ARCHIDEKT = json.loads((FIXTURES / "archidekt_deck.json").read_text())
+CARDS = json.loads((FIXTURES / "scryfall_cards.json").read_text(encoding="utf-8"))
+ARCHIDEKT = json.loads((FIXTURES / "archidekt_deck.json").read_text(encoding="utf-8"))
 
 
 def summary(decklist):
@@ -191,6 +191,12 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(set(deck["cards"]), {"tymna-the-weaver", "tarmogoyf", "nazgul"})
         json.dumps(deck)
 
+    def test_a_playstyle_is_saved_and_kept_when_the_deck_is_imported_again(self):
+        self.assertEqual(with_playstyle({"name": "x", "cards": {}}, "aggro", None), {"name": "x", "playstyle": "aggro", "cards": {}})
+        self.assertEqual(with_playstyle({"name": "x"}, None, {"playstyle": "control"})["playstyle"], "control")
+        self.assertEqual(with_playstyle({"name": "x"}, "value", {"playstyle": "control"})["playstyle"], "value")
+        self.assertNotIn("playstyle", with_playstyle({"name": "x"}, None, None))
+
     def test_categories_are_saved_when_there_are_any(self):
         aetherspouts, tarmogoyf = CARDS["Aetherspouts"], CARDS["Tarmogoyf"]
         entries = [Entry("Aetherspouts", 1, categories=["Protection", "Boardwipes"]), Entry("Tarmogoyf", 1)]
@@ -271,7 +277,7 @@ class CommandLineTest(unittest.TestCase):
             return 200, {"data": [CARDS["Tarmogoyf"]], "not_found": []}
         with tempfile.TemporaryDirectory() as folder:
             source, saved = Path(folder) / "list.txt", Path(folder) / "deck.json"
-            source.write_text("1 Tarmogoyf\n")
+            source.write_text("1 Tarmogoyf\n", encoding="utf-8")
             with contextlib.redirect_stdout(io.StringIO()) as printed:
                 self.assertEqual(main([str(source), "-o", str(saved)], transport, lambda seconds: None), 0)
         self.assertRegex(printed.getvalue(), r"Rules for \d of \d card faces")

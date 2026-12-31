@@ -1,6 +1,7 @@
 """How consistent a deck is:  python3 -m magic3.report decks/apology-tour-deck.json
 
 Plays the deck's first turns many times. Three opponents only play lands, so this measures the deck by itself.
+With --bots, four copies of the deck fight each other instead.
 """
 import argparse
 import json
@@ -29,7 +30,7 @@ def typical_turn(cast):
             return turn
 
 
-def show(deck, s, turns, keep_lands):
+def show(deck, s, turns, keep_lands, bots=False):
     counts = Counter()
     labels = categories(deck)
     for item in deck["main"]:
@@ -38,7 +39,8 @@ def show(deck, s, turns, keep_lands):
     yield f"{deck['name']}: {s['games']:,} games, first {turns} turns"
     yield f"Percentages of games are within about {98 / s['games'] ** 0.5:.1f} points."  # 95% of the time
 
-    yield f"Hands kept: {keep_lands[0]} to {keep_lands[1]} lands, with something else that costs 3 or less."
+    yield f"All four seats are played by {deck.get('playstyle', 'value')} bots, with this deck." if bots else "The other three seats only play lands."
+    yield f"Hands kept: {keep_lands[0]} to {keep_lands[1]} lands, with something else that costs 3 or less in their colors."
     yield f"\nLands played by the end of turn {turns} (from hand)"
     yield from (f"  {n:>2}  {percent(share)}  {'#' * round(share * 50)}" for n, share in s["lands_played"].items())
 
@@ -46,7 +48,8 @@ def show(deck, s, turns, keep_lands):
     for title, values, form in [("Lands played", s["average_lands_played"], "{:8.2f}"),
                                 ("Lands in play", s["average_lands_in_play"], "{:8.2f}"),
                                 ("At least a land a turn", s["hit_every_drop"], "{:8.1%}"),
-                                ("Commander cast", s["commander_by"], "{:8.1%}")]:
+                                ("Commander cast", s["commander_by"], "{:8.1%}"),
+                                *[("Still in the game", s["still_in"], "{:8.1%}")] * bots]:
         yield row(title, values, form)
     yield f"The commander is {' and '.join(deck['cards'][key]['name'] for key in deck['commanders'])}."
 
@@ -62,8 +65,9 @@ def show(deck, s, turns, keep_lands):
     yield "\n" + row("Cards cast on each turn", range(1, turns + 1), "{:8}") + "   Typical turn"
     for label in order:
         cast = s["cast"].get(label, nothing)
-        yield row(label, cast, "{:8.2f}") + f"{typical_turn(cast) or ('held' if label in HELD else '-'):>15}"
-    yield "The typical turn is the middle one of all those casts. Held cards are never cast, as nothing threatens this deck."
+        yield row(label, cast, "{:8.2f}") + f"{typical_turn(cast) or ('held' if label in HELD and not bots else '-'):>15}"
+    yield "The typical turn is the middle one of all those casts." + (
+        "" if bots else " Held cards are never cast, as nothing threatens this deck.")
 
     yield "\n" + row("Had one and the mana by", range(1, turns + 1), "{:8}")
     yield from (row(label, s["affordable_by"].get(label, nothing), "{:8.1%}") for label in order)
@@ -91,11 +95,12 @@ def main(argv=None):
     parser.add_argument("--workers", type=int, default=4, help="games to play at the same time")
     parser.add_argument("--keep", type=int, nargs=2, default=KEEP_LANDS, metavar=("LEAST", "MOST"),
                         help="how many lands a hand must have to be kept")
+    parser.add_argument("--bots", action="store_true", help="have bots attack and react in every seat, which takes longer")
     args = parser.parse_args(argv)
     with open(args.deck, encoding="utf-8") as file:
         deck = json.load(file)
-    results = play_many(deck, range(args.seed, args.seed + args.games), args.turns, args.workers, args.keep)
-    print("\n".join(show(deck, summarize(results), args.turns, args.keep)))
+    results = play_many(deck, range(args.seed, args.seed + args.games), args.turns, args.workers, args.keep, args.bots)
+    print("\n".join(show(deck, summarize(results), args.turns, args.keep, args.bots)))
 
 
 if __name__ == "__main__":

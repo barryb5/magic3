@@ -101,17 +101,27 @@ def _is_background(card):
 
 
 def _can_pair(a, b):
-    return _pairs_with(a, b) or _pairs_with(b, a)
+    """Whether two cards can be commanders together, by any one partner ability (rules 702.124f to 702.124m)."""
+    front, other = a["faces"][0], b["faces"][0]
+    if not all("Legendary" in face["supertypes"] for face in (front, other)):
+        return False
+    if _partner_words(front) & _partner_words(other):  # partner, or the same words after a dash
+        return True
+    if _partner_with(front, other) and _partner_with(other, front):
+        return True
+    return _pairs_with(front, other) or _pairs_with(other, front)
 
 
-def _pairs_with(a, b):
-    text_a, text_b = a["faces"][0]["oracleText"], b["faces"][0]["oracleText"]
-    if match := re.search(r"^Partner with ([^(\n]+)", text_a, re.MULTILINE):
-        return match[1].strip() == b["name"]
-    if match := re.search(r"^Partner(?:—[^(\n]+)?(?= \(|$)", text_a, re.MULTILINE):
-        return bool(re.search(rf"^{re.escape(match[0])}(?= \(|$)", text_b, re.MULTILINE))
-    if "Choose a Background" in text_a:
-        return _is_background(b)
-    if "Doctor's companion" in text_a:
-        return b["faces"][0]["subtypes"] == ["Time Lord", "Doctor"]
-    return False
+def _partner_words(face):
+    return set(re.findall(r"^Partner(?:—[^(\n]*[^(\s])?(?= *(?:\(|$))", face["oracleText"], re.MULTILINE))
+
+
+def _partner_with(face, other):
+    return bool(re.search(rf"^Partner with {re.escape(other['name'])} *(?:\(|$)", face["oracleText"], re.MULTILINE))
+
+
+def _pairs_with(face, other):
+    """The abilities that only one of the two has."""
+    if "Choose a Background" in face["oracleText"] and {"Background"} <= set(other["subtypes"]) and "Enchantment" in other["types"]:
+        return True
+    return "Doctor's companion" in face["oracleText"] and "Creature" in other["types"] and set(other["subtypes"]) == {"Time Lord", "Doctor"}

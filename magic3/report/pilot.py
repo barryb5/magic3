@@ -19,9 +19,23 @@ def is_land(card):
 
 
 def keeps(hand, taken, lands=KEEP_LANDS):
-    """A hand with this many lands and something else to play by turn 3, or any hand after enough mulligans."""
-    early = any(not is_land(card) and card["manaValue"] <= 3 for card in hand)
-    return taken >= LAST_MULLIGAN or lands[0] <= sum(map(is_land, hand)) <= lands[1] and early
+    """A hand with this many lands and something else to play by turn 3 in their colors, or any hand after enough mulligans."""
+    mine = [card for card in hand if is_land(card)]
+    early = any(not is_land(card) and card["manaValue"] <= 3 and _in_colors(card, mine) for card in hand)
+    return taken >= LAST_MULLIGAN or lands[0] <= len(mine) <= lands[1] and early
+
+
+def _in_colors(card, lands):
+    """Whether these lands make every color the front of this card costs. One that makes no mana can find any color."""
+    cost = card["faces"][0]["manaCost"]
+    makes = {color for land in lands for color in land["producedMana"] or "WUBRG"}
+    return cost is not None and all(any(part in makes or part in ("X", "P") or part.isdigit() for part in symbol.split("/"))
+                                    for symbol in cost["symbols"])
+
+
+def spare(card, hand):
+    """How little a card in hand is needed: lands beyond the fourth first, then the most expensive spells."""
+    return (2, 0) if is_land(card) and sum(map(is_land, hand)) > 4 else (0, 0) if is_land(card) else (1, card["manaValue"])
 
 
 def finds_land(card):
@@ -32,7 +46,6 @@ def finds_land(card):
 class Pilot:
     def __init__(self, game, labels, player=0, keep_lands=KEEP_LANDS):
         self.game, self.labels, self.player, self.keep_lands = game, labels, player, keep_lands
-        self.mulligans = 0
 
     def choose(self, decision):
         """The ID of the option to pick. Where nothing below decides, that is the first one."""
@@ -56,7 +69,7 @@ class Pilot:
         gains, ready = 0, False
         for abilities in self.game.sources.values():
             costs = [sum(int(s) if s.isdigit() else 1 for s in a.get("cost", [])) for a in abilities]
-            gains += max(max(map(len, a["adds"])) - cost for a, cost in zip(abilities, costs))
+            gains += max((a.get("mix") or max(map(len, a["adds"]))) - cost for a, cost in zip(abilities, costs))
             ready = ready or 0 in costs
         return gains if ready else 0  # something has to pay for the first land that needs mana
 
@@ -104,7 +117,7 @@ class Pilot:
     # --- Choices, each scored so that the best is highest ---
 
     def _mulligan(self, data):
-        return data["keep"] == keeps([card.data for card in self._hand()], self.mulligans, self.keep_lands)
+        return data["keep"] == keeps([card.data for card in self._hand()], data["taken"], self.keep_lands)
 
     def _priority(self, data):
         state = self.game.state
@@ -116,7 +129,13 @@ class Pilot:
         if data["action"] == "play-land":
             return 4, *self._land_score(data)
         if data["action"] == "cast" and self._develops(card := self._card(data["object"])):
+            if data.get("face-down"):
+                return (2.8,)
             return 3, self._best_pair(data), card.data["manaValue"], card.commander, "Ramp" in self.labels.get(card.key, [])
+        if data["action"] == "turn-face-up":
+            return (2.9,)
+        if data["action"] == "unlock":
+            return 2.5, len(data["cost"])
         if data["action"] == "activate" and state.objects[data["object"]].zone == "battlefield" \
                 and finds_land(self._card(data["object"]).data):
             return (2,)
@@ -137,13 +156,8 @@ class Pilot:
         needed = any(c.data["manaValue"] == len(mine) + 1 for c in waiting)
         return not bounces or bool(mine), "Land" in card["faces"][0]["types"], slow != needed, len(makes & identity - have)
 
-    def _spare(self, id):
-        """How little a card in hand is needed: lands beyond the fourth first, then the most expensive spells."""
-        card, lands = self._card(id).data, sum(is_land(c.data) for c in self._hand())
-        return (2, 0) if is_land(card) and lands > 4 else (0, 0) if is_land(card) else (1, card["manaValue"])
-
     def _bottom(self, data):
-        return self._spare(data["object"])
+        return spare(self._card(data["object"]).data, [card.data for card in self._hand()])
 
     _discard = _bottom
 

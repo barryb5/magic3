@@ -35,12 +35,40 @@
    (progn$ (?fact ?facts) (bind ?total (+ ?total (fact-slot-value ?fact ?slot))))
    ?total)
 
+; The IDs of these facts
+(deffunction ids-of (?facts)
+   (bind ?found (create$))
+   (progn$ (?fact ?facts) (bind ?found (create$ ?found (fact-slot-value ?fact id))))
+   ?found)
+
+; The total mana value of what this player has cast this turn besides this spell, from (note (name cast-value) (player ?player)
+; (data ?spell ?value)). Cards that ask for it write those.
+(deffunction values-cast (?player ?besides)
+   (bind ?total 0)
+   (do-for-all-facts ((?n note)) (and (eq ?n:name cast-value) (eq ?n:player ?player) (neq (nth$ 1 ?n:data) ?besides))
+      (bind ?total (+ ?total (nth$ 2 ?n:data))))
+   ?total)
+
 ; Every colour among permanents this player controls
 (deffunction colors-of (?player)
    (bind ?found (create$))
    (progn$ (?color (create$ W U B R G))
       (if (any-factp ((?f permanent)) (and (eq ?f:controller ?player) (eq ?f:left FALSE) (member$ ?color ?f:colors)))
          then (bind ?found (create$ ?found ?color))))
+   ?found)
+
+; Every card type among these facts, such as the cards in a graveyard
+(deffunction types-among (?facts)
+   (bind ?found (create$))
+   (progn$ (?f ?facts)
+      (progn$ (?type (fact-slot-value ?f types))
+         (if (not (member$ ?type ?found)) then (bind ?found (create$ ?found ?type)))))
+   ?found)
+
+(deffunction doors-of (?player)
+   (bind ?found (create$))
+   (do-for-all-facts ((?f permanent)) (and (eq ?f:controller ?player) (eq ?f:left FALSE) (member$ Room ?f:subtypes))
+      (bind ?found (create$ ?found ?f:doors)))
    ?found)
 
 (deffunction creatures-of (?player)
@@ -72,6 +100,10 @@
 
 (deffunction propose-tapped (?line)
    (assert (proposal (line ?line) (rule enters-tapped) (changes tapped TRUE))))
+
+; Each source of riot works separately (rule 702.136b).
+(deffunction propose-riot (?line ?source)
+   (assert (proposal (line ?line) (rule riot) (source ?source) (riot TRUE))))
 
 ; Whether protection from this colour works against this source. The keyword protection-from-W-except-7 is for an Aura, 7,
 ; whose protection doesn't remove itself.
@@ -125,11 +157,18 @@
    (assert (proposal (line ?line) (rule enters-tapped) (changes tapped TRUE)
                      (unless-life ?life) (unless-reveal ?types))))
 
+; "You have no maximum hand size for the rest of the game"
+(defrule no-maximum-hand-size
+   (choosing (player ?c))
+   (note (name no-maximum-hand-size) (player ?c))
+   =>
+   (assert (allowance (player ?c) (what hand-size) (amount 1))))
+
 ; Extra land plays, and no maximum hand size
 (defrule grants
    (choosing (player ?c))
-   (permanent (id ?p) (card ?card) (controller ?c))
-   (grants (card ?card) (what ?what) (amount ?n))
+   (permanent (id ?p) (card ?card) (doors $?doors) (controller ?c))
+   (grants (card ?named&:(or (eq ?named ?card) (member$ ?named ?doors))) (what ?what) (amount ?n))
    =>
    (assert (allowance (player ?c) (what ?what) (amount ?n) (source ?p))))
 
@@ -210,10 +249,11 @@
    (bind ?mana (nth$ (member$ ?type (create$ Plains Island Swamp Mountain Forest)) (create$ W U B R G)))
    (offer-copied ?p ?card ?c FALSE ?mana (copied-amount ?card ?counters)))
 
-(defrule copy-command-tower
+(defrule copy-commander-identity
    (copies-land (copier ?p) (land ?land))
    (permanent (id ?p) (card ?card) (controller ?c) (counters $?counters))
-   (permanent (id ?land) (card command-tower) (controller ?o))
+   (permanent (id ?land) (card ?other) (controller ?o))
+   (could-produce (card ?other) (identity TRUE))
    (player (id ?o) (identity $? ?mana $?))
    =>
    (offer-copied ?p ?card ?c FALSE ?mana (copied-amount ?card ?counters)))
@@ -229,7 +269,7 @@
 
 (defrule proliferate-players
    (picking (id ?id) (ability proliferate))
-   (player (id ?p) (poison ?n&:(> ?n 0)))
+   (player (id ?p) (poison ?poison) (experience ?experience) (rad ?rad&:(> (+ ?poison ?experience ?rad) 0)))
    =>
    (assert (may-pick (for ?id) (player ?p))))
 
@@ -243,8 +283,62 @@
 (defrule proliferate-poison
    (resolving (ability proliferate))
    (chosen (player ?p&~nil))
+   (player (id ?p) (poison ?n&:(> ?n 0)))
    =>
    (assert (todo (action add-poison) (player ?p) (amount 1))))
+
+(defrule proliferate-experience
+   (resolving (ability proliferate))
+   (chosen (player ?p&~nil))
+   (player (id ?p) (experience ?n&:(> ?n 0)))
+   =>
+   (assert (todo (action add-experience) (player ?p) (amount 1))))
+
+(defrule proliferate-rad
+   (resolving (ability proliferate))
+   (chosen (player ?p&~nil))
+   (player (id ?p) (rad ?n&:(> ?n 0)))
+   =>
+   (assert (todo (action add-rad) (player ?p) (amount 1))))
+
+; --- Rad counters. Their ability has no source and belongs to the active player (rule 729.1) ---
+
+; At the beginning of your precombat main phase, mill that many cards. For each nonland card milled this way, lose 1 life and
+; remove one rad counter.
+(defrule rad
+   (happened (id ?event) (action begin-step) (step main-1) (player ?c))
+   (player (id ?c) (rad ?n&:(> ?n 0)))
+   =>
+   (assert (trigger-pending (ability rad) (controller ?c) (event ?event))))
+
+(defrule rad-mill
+   (resolving (ability rad) (controller ?c))
+   (player (id ?c) (rad ?n&:(> ?n 0)))
+   =>
+   (assert (todo (action mill) (player ?c) (count ?n)))
+   (assert (todo (action then) (ability rad-lose))))
+
+(defrule rad-lose
+   (resolving (ability rad-lose) (controller ?c))
+   =>
+   (bind ?n (length$ (find-all-facts ((?z zone-card)) (and (not (member$ Land ?z:types))
+      (any-factp ((?d did)) (and (eq ?d:action move) (eq ?d:from library) (eq ?d:object ?z:id)))))))
+   (if (> ?n 0) then
+      (assert (todo (action lose-life) (player ?c) (amount ?n)))
+      (assert (todo (action add-rad) (player ?c) (amount (- 0 ?n))))))
+
+; --- Spells cast with the cast-option flash ---
+
+(defrule flash-sacrifice-trigger
+   (happened (id ?event) (action begin-step) (step cleanup))
+   (permanent (id ?p) (paid flash) (cast-from ~nil) (controller ?c) (left FALSE))
+   =>
+   (assert (trigger-pending (ability flash-sacrifice) (source ?p) (controller ?c) (event ?event) (single TRUE))))
+
+(defrule flash-sacrifice
+   (resolving (ability flash-sacrifice) (source ?p))
+   =>
+   (assert (todo (action sacrifice) (object ?p))))
 
 ; --- Artifact tokens with an ability of their own ---
 
@@ -379,10 +473,10 @@
    (retract ?line))
 
 ; (note (name stays-tapped) (data ?permanent)): it doesn't untap during its controller's next untap step. The upkeep that
-; follows ends this, whether or not it was tapped.
+; follows ends this, whether or not it was tapped. With a player, it is that player's untap step.
 (defrule stays-tapped
-   (note (name stays-tapped) (data ?p))
-   (turn (step untap) (active ?c))
+   (note (name stays-tapped) (data ?p) (player ?who))
+   (turn (step untap) (active ?c&:(or (eq ?who nil) (eq ?who ?c))))
    (permanent (id ?p) (controller ?c))
    ?line <- (todo (action untap) (object ?p))
    =>
@@ -390,8 +484,8 @@
 
 (defrule stays-tapped-ends
    (happened (action begin-step) (step upkeep) (player ?c))
-   (permanent (id ?p) (controller ?c))
-   ?note <- (note (name stays-tapped) (data ?p))
+   ?note <- (note (name stays-tapped) (data ?p) (player ?who))
+   (permanent (id ?p) (controller ?owner&:(eq ?c (if (eq ?who nil) then ?owner else ?who))))
    =>
    (retract ?note))
 
@@ -412,6 +506,33 @@
 (deffunction times-done (?action)
    (length$ (find-all-facts ((?f did)) (eq ?f:action ?action))))
 
+; The cards it has exiled that aren't of this type, such as (exiled-this-way Land)
+(deffunction exiled-this-way (?not)
+   (bind ?found (create$))
+   (do-for-all-facts ((?d did) (?f zone-card))
+      (and (eq ?d:action move) (eq ?d:to exile) (eq ?d:object ?f:id) (not (member$ ?not ?f:types)))
+      (bind ?found (create$ ?found ?f:id)))
+   ?found)
+
+; The cards this permanent exiled that are still there, from (note (name exiled-with) (source ?permanent) (data ?card)) (rule 607.2a)
+(deffunction exiled-with (?self)
+   (bind ?found (create$))
+   (do-for-all-facts ((?n note) (?f zone-card))
+      (and (eq ?n:name exiled-with) (eq ?n:source ?self) (eq ?f:id (nth$ 1 ?n:data)) (eq ?f:zone exile))
+      (bind ?found (create$ ?found ?f:id)))
+   ?found)
+
+; The objects that the line before this step chose or found
+(deffunction all-chosen ()
+   (bind ?found (create$))
+   (do-for-all-facts ((?f chosen)) (neq ?f:object nil) (bind ?found (create$ ?found ?f:object)))
+   ?found)
+
+; The cards it has milled that are still in a graveyard
+(deffunction cards-milled ()
+   (find-all-facts ((?f zone-card)) (any-factp ((?d did))
+      (and (eq ?d:action move) (eq ?d:from library) (eq ?d:to graveyard) (eq ?d:object ?f:id)))))
+
 ; The total amount, such as (done-this-way lose-life)
 (deffunction done-this-way (?action)
    (total-of (find-all-facts ((?f did)) (eq ?f:action ?action)) amount))
@@ -431,6 +552,31 @@
    (happened (action attack) (by ?p))
    =>
    (this-turn attack ?p))
+
+; (note (name attacked) (data ?attacker ?event ?player ?defender) (duration turn)), one for each time that a creature was declared as an
+; attacker. player is nil if it attacked a planeswalker or battle, and defender is the player who then was defending.
+(defrule this-turn-attacked
+   (happened (id ?event) (action attack) (object ?e) (player ?p) (defender ?defender))
+   =>
+   (assert (note (name attacked) (data ?e ?event ?p ?defender) (duration turn))))
+
+; Who this creature is attacking, or last attacked (rule 508.5a)
+(deffunction defending-player (?attacker)
+   (do-for-fact ((?f permanent)) (and (eq ?f:id ?attacker) (neq ?f:attacking nil))
+      (return ?f:attacking))
+   (bind ?who nil)
+   (bind ?last -1)
+   (do-for-all-facts ((?n note)) (and (eq ?n:name attacked) (eq (nth$ 1 ?n:data) ?attacker) (> (nth$ 2 ?n:data) ?last))
+      (bind ?last (nth$ 2 ?n:data))
+      (bind ?who (nth$ 4 ?n:data)))
+   ?who)
+
+; An exerted creature doesn't untap in the next untap step of the player who exerted it (rule 701.39a).
+(defrule this-turn-exerted
+   (happened (action exert) (object ?e) (player ?p))
+   =>
+   (assert (note (name stays-tapped) (data ?e) (player ?p)))
+   (this-turn exerted ?e))
 
 (defrule this-turn-draw
    (happened (action draw-card) (player ?p) (nth ?n&:(>= ?n 2)))
@@ -495,6 +641,29 @@
    =>
    (assert (proposal (line ?line) (rule exile-if-dies) (changes to exile))))
 
+; "That creature enters with an additional +1/+1 counter on it", said of a spell, from
+; (note (name enters-with-more) (source ?source) (data ?spell ?kind ?many) (duration turn))
+(defrule enters-with-more
+   (note (name enters-with-more) (source ?source) (data ?spell ?kind ?many&:(> ?many 0)))
+   (todo (id ?line) (action move) (object ?spell) (to battlefield))
+   =>
+   (assert (proposal (line ?line) (rule enters-with-more) (source ?source) (counters ?kind ?many))))
+
+; "That spell gains haste until end of turn", for a permanent spell, from (note (name enters-gaining) (data ?spell $?keywords) (duration turn))
+(defrule enters-gaining
+   (note (name enters-gaining) (data ?spell $?keywords))
+   (happened (action enter-battlefield) (was ?spell) (object ?e))
+   (permanent (id ?e) (timestamp ?t))
+   =>
+   (assert (effect (timestamp ?t) (duration turn) (affects ?e) (operations layer 6 add-keywords ?keywords))))
+
+; "If it would leave the battlefield, exile it instead of putting it anywhere else", from (note (name exile-if-leaves) (data ?p))
+(defrule exile-if-leaves
+   (note (name exile-if-leaves) (data ?p))
+   (todo (id ?line) (action move) (object ?p) (to ~exile&~battlefield))
+   =>
+   (assert (proposal (line ?line) (rule exile-if-leaves) (changes to exile))))
+
 ; "This doesn't untap during your untap step", from (stays-tapped-itself (card ?card))
 (deftemplate stays-tapped-itself (slot card))
 
@@ -507,12 +676,15 @@
    (retract ?line))
 
 ; --- "At the beginning of the next end step" ---
-; (note (name later) (source ?self) (player ?c) (data ?ability ?step ?whose ?about)). whose is any, or the player whose
-; step it must be, and about is what the ability remembers.
+; (note (name later) (source ?self) (player ?c) (data ?ability ?step ?whose ?about)). whose is any, the player whose
+; step it must be, or the tag of a phase that an effect added, and about is what the ability remembers. An amount may follow,
+; which it remembers as well. The step main is either main phase.
 (defrule later
-   ?note <- (note (name later) (source ?source) (player ?c) (data ?ability ?step ?whose ?about))
-   (happened (id ?event) (action begin-step) (step ?step) (player ?p))
-   (test (or (eq ?whose any) (eq ?whose ?p)))
+   ?note <- (note (name later) (source ?source) (player ?c) (data ?ability ?step ?whose ?about $?much) (timestamp ?made))
+   (happened (id ?event) (action begin-step) (step ?now) (player ?p) (tag ?tag))
+   (test (or (eq ?now ?step) (and (eq ?step main) (member$ ?now (create$ main-1 main-2)))))
+   (test (or (eq ?whose any) (eq ?whose ?p) (eq ?whose ?tag)))
    =>
    (retract ?note)
-   (assert (trigger-pending (ability ?ability) (source ?source) (controller ?c) (event ?event) (about ?about))))
+   (assert (trigger-pending (ability ?ability) (source ?source) (controller ?c) (event ?event) (about ?about)
+                            (much (if (> (length$ ?much) 0) then (nth$ 1 ?much) else nil)) (which ?made) (single TRUE))))
