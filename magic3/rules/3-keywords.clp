@@ -33,6 +33,22 @@
    =>
    (retract ?pick))
 
+; Hexproof from a colour, as the keyword hexproof-from-U (rule 702.11d)
+(defrule hexproof-from
+   (picking (id ?id) (targeted TRUE) (controller ?c) (colors $? ?color $?))
+   ?pick <- (may-pick (for ?id) (object ?p))
+   (permanent (id ?p) (controller ~?c) (keywords $?keywords&:(member$ (sym-cat hexproof-from- ?color) ?keywords)))
+   =>
+   (retract ?pick))
+
+; The same for a player, from (note (name player-hexproof-from) (data ?player U B))
+(defrule player-hexproof-from
+   (note (name player-hexproof-from) (data ?p $?colors))
+   (picking (id ?id) (targeted TRUE) (controller ~?p) (colors $?its&:(any-of ?colors ?its)))
+   ?pick <- (may-pick (for ?id) (player ?p))
+   =>
+   (retract ?pick))
+
 ; "Can't be the target of spells or abilities"
 (defrule shroud
    (picking (id ?id) (targeted TRUE))
@@ -88,6 +104,17 @@
 ; "Spells you control can't be countered", from (note (name spells-cant-be-countered) (data ?player))
 (defrule spells-cant-be-countered
    (note (name spells-cant-be-countered) (data ?c))
+   ?line <- (todo (action counter) (object ?spell))
+   (stack-item (id ?spell) (card ~nil) (controller ?c))
+   =>
+   (retract ?line))
+
+; "Spells you control can't be countered by blue or black spells", from (note (name spells-cant-be-countered-by) (data ?player U B)).
+; What resolves is a spell if it has a card.
+(defrule spells-cant-be-countered-by
+   (note (name spells-cant-be-countered-by) (data ?c $?colors))
+   (resolving (object ?by))
+   (stack-item (id ?by) (card ~nil) (colors $?its&:(any-of ?colors ?its)))
    ?line <- (todo (action counter) (object ?spell))
    (stack-item (id ?spell) (card ~nil) (controller ?c))
    =>

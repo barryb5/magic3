@@ -348,6 +348,9 @@ def read_things(text):
     elif re.fullmatch(r"activated or triggered ability", text, re.I) and things.kind == "permanent":
         things.kind, things.affects, text = "stack-item", None, None
         things.tests.insert(0, "(eq {card} nil)")
+    elif re.fullmatch(r"instant spell, sorcery spell, activated ability, or triggered ability", text, re.I) and things.kind == "permanent":
+        things.kind, things.affects, text = "stack-item", None, None
+        things.tests.insert(0, "(or (eq {card} nil) (any-of (create$ Instant Sorcery) {types}))")
     elif re.fullmatch(r"spells?, activated ability, or triggered ability", text, re.I) and things.kind == "permanent":
         things.kind, things.affects, text = "stack-item", None, None
     elif re.fullmatch(r"spells? or abilit(?:y|ies)", text, re.I) and things.kind == "permanent":

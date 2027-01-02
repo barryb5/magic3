@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from ..importer.deck import card_key
 from .ability import SELF, Ability, Amount, Ref, head, rule
 from .costs import MANA, cost_slots, object_cost, read_cost, symbols
-from .effects import (BASE_SIZE, CANT, COMBAT, EXILE_TOP, KEYWORDS_LIST, MAX_SPEED, MORE_BLOCKS, SIZE, blocks_more, condition, exceptions, how_many, keyword_words, quantity, something_else, read_effects,
+from .effects import (BASE_SIZE, CANT, COMBAT, EXILE_TOP, FROM, KEYWORDS_LIST, MAX_SPEED, MORE_BLOCKS, SIZE, blocks_more, condition, exceptions, how_many, keyword_words, quantity, something_else, read_effects,
                       read_kinds, read_sentence)
 from .meanings import PLAIN, meaning
 from .things import COUNTER, NUMBER, Unread, number, read_things, watchable
@@ -336,6 +336,8 @@ class CardReader:
         if line == "Unleash" or line == "Ascend" and self.is_spell:
             return False
         if all(w in KEYWORDS or w in PRINTED_KEYWORDS or w in DECK_KEYWORDS for w in words) and len(set(words)) == len(words):
+            if "hexproof" in words and "hexproof-from" in self.keywords:  # the engine takes those two together for the second alone
+                raise Unread(line)
             if missing := [p for p, w in zip(parts, words) if w not in DECK_KEYWORDS and w not in self.keywords]:
                 raise Unread(", ".join(missing))
             self.seen.update(words)
@@ -394,6 +396,9 @@ class CardReader:
         elif match := re.fullmatch(r"Protection from (white|blue|black|red|green)(?: and from (white|blue|black|red|green))?", line, re.I):
             words = " ".join(f"protection-from-{COLORS[c.lower()]}" for c in match.groups() if c)
             self.lasting([self.me(" (timestamp ?t)")], "?self", f"layer 6 add-keywords {words}")
+        elif re.fullmatch(rf"Hexproof from {FROM}", line, re.I):  # rule 702.11f
+            self.seen.add("hexproof")  # the card's data names that as well
+            self.lasting([self.me(" (timestamp ?t)")], "?self", f"layer 6 add-keywords {' '.join(keyword_words(line))}")
         elif match := re.fullmatch(rf"Equip ({MANA})", line, re.I):
             self.fact("equip", f"(cost {symbols(match[1])})")
         elif match := re.fullmatch(rf"Equip ({'|'.join(SUBTYPES)}|legendary) (?:creature )?({MANA})", line, re.I):
@@ -1285,7 +1290,7 @@ class CardReader:
             return
         if match := re.fullmatch(r"The legend rule doesn't apply to (.+)", line):
             line = f"{match[1]} ignore the legend rule"
-        if self.combat_limit(line, needs) or self.combat_cost(line, needs) or self.changes_what_happens(line, needs) or self.changes_costs(line, needs) or self.helps_pay(line, needs) or self.helps_spells(line, needs) or self.permits(line, needs) or self.kinds(line, needs):
+        if self.combat_limit(line, needs) or self.untargetable(line, needs) or self.combat_cost(line, needs) or self.changes_what_happens(line, needs) or self.changes_costs(line, needs) or self.helps_pay(line, needs) or self.helps_spells(line, needs) or self.permits(line, needs) or self.kinds(line, needs):
             return
         if match := re.fullmatch(r"~'s (power|toughness|power and toughness) (?:is|are each) equal to (.+)", line):
             if needs:
@@ -1617,9 +1622,7 @@ class CardReader:
             return True
         if not (match := re.fullmatch(r"(~|[^~]+?) can't be blocked (except )?by (.+)", line)):
             return False
-        one, mine = ("?self", []) if match[1] == "~" else ("?q", read_things(match[1]).pattern("q"))
-        if match[1] != "~" and not self.plural(match[1]):
-            raise Unread(line)
+        one, mine = self.these(match[1])
         if many := re.fullmatch(rf"({NUMBER}) or more creatures", match[3]):
             if not match[2]:
                 raise Unread(line)
@@ -1628,6 +1631,24 @@ class CardReader:
         who = read_things(match[3]).pattern("blocker")
         self.write([f"?action <- (action (action block) (object ?blocker) (attacker {one}))", self.me(), *needs, *mine,
                     *([f"(not (and {' '.join(who)}))"] if match[2] else who)], ["(retract ?action)"])
+        return True
+
+    def these(self, text):
+        """What a sentence is about: its variable, and the patterns that find it once ?self is known."""
+        if text == "~":
+            return "?self", []
+        if re.fullmatch(r"(?:Enchanted|Equipped) (?:creature|permanent)", text):
+            return "?q", ["(permanent (id ?self) (attached-to ?q&~nil))"]
+        if not self.plural(text):
+            raise Unread(text)
+        return "?q", read_things(text).pattern("q")
+
+    def untargetable(self, line, needs):
+        if not (match := re.fullmatch(r"(.+) can't be the targets? of spells or abilities( your opponents control)?", line)):
+            return False
+        one, mine = self.these(match[1])
+        self.write(["(picking (id ?id) (targeted TRUE) (controller ?by))", f"?pick <- (may-pick (for ?id) (object {one}))", self.me(), *needs, *mine,
+                    *(["(test (neq ?by ?c))"] if match[2] else [])], ["(retract ?pick)"])
         return True
 
     def permits(self, line, needs):

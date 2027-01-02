@@ -17,6 +17,7 @@ LONG = []  # patterns for instructions that take several sentences
 N = rf"(?:{NUMBER}|X)"
 WHO = (r"(?:you|defending player|target (?:player|opponent)|each (?:player|opponent|other player)|that player|they|its controller|its owner|"
        r"(?:enchanted|equipped) creature's controller|that (?:creature|permanent|spell|artifact|land)'s (?:controller|owner)|that spell or ability's controller)")
+COLOR = "white|blue|black|red|green"
 LANDS = {"Plains", "Island", "Swamp", "Mountain", "Forest"}
 
 
@@ -535,6 +536,16 @@ def _one_from_each(ability, match):
     _must_read(ability, f"{match[1]} them")
 
 
+@effect(r"(destroy|exile|tap|untap) (target [^,]+(?:, target [^,]+)*),? and (target [^,]+)")
+def _each_target(ability, match):
+    """ "Destroy target artifact, target creature, and target land": each is a target of its own, and it all happens at once."""
+    line, leaves = {"exile": ("(action move) (object {}) (to exile)", True), "destroy": ("(action destroy) (object {})", True)}.get(
+        match[1].lower(), (f"(action {match[1].lower()}) (object {{}})", False))
+    for text in [*match[2].split(", "), match[3]]:
+        act(ability, on_battlefield(what(ability, text)), line, leaves=leaves)
+    ability.it = ability.exiled = None
+
+
 @effect(r"(destroy|tap|untap|sacrifice|goad|regenerate) (.+)")
 def _simple(ability, match):
     verb, text = match[1].lower(), match[2]
@@ -756,6 +767,52 @@ def _counter(ability, match):
     if ref.kind != "stack-item":
         raise Unread(match[0])
     act(ability, ref, "(action counter) (object {})", leaves=True)
+
+
+@effect(r"(target .*spell) can't be countered(?: this turn)?")
+def _cant_be_countered(ability, match):
+    ref = what(ability, match[1])
+    if ref.kind != "stack-item":
+        raise Unread(match[0])
+    ability.write(ref.lhs, [f"(assert (note (name cant-be-countered) (data {ref.var}) (duration turn)))"])
+
+
+SPELL_COLORS = rf"((?:{COLOR})(?: or (?:{COLOR}))*) spells"
+
+
+@effect(rf"spells you control can't be countered(?: by {SPELL_COLORS})? this turn")
+def _spells_cant_be_countered(ability, match):
+    if match[1]:
+        ability.write([], [f"(assert (note (name spells-cant-be-countered-by) (data ?c {_letters(match[1])}) (duration turn)))"])
+    else:
+        ability.write([], ["(assert (note (name spells-cant-be-countered) (data ?c) (duration turn)))"])
+
+
+@effect(r"(.+ )?spells you cast this turn can't be countered")
+def _later_spells_cant_be_countered(ability, match):
+    """Those cast from now on. Their colors and types are looked at as they are cast."""
+    name = ability.new_name()
+    ability.out.append(rule(name, [f"(note (name {name}) (player ?c))", "(happened (action cast) (player ?c) (object ?e))",
+                                   *read_things(f"{match[1] or ''}spell").pattern("e")],
+                            ["(assert (note (name cant-be-countered) (data ?e) (duration turn)))"]))
+    ability.write([], [f"(assert (note (name {name}) (player ?c) (duration turn)))"])
+
+
+@effect(rf"(.+) can't be the targets? of {SPELL_COLORS} this turn")
+def _untargetable_by_color(ability, match):
+    """It changes the rules for these permanents, so it is also for those that arrive later (rule 611.2c)."""
+    things, name = read_things(match[1]), ability.new_name()
+    if things.kind != "permanent" or "?self" in " ".join(things.tests):
+        raise Unread(match[0])
+    ability.out.append(rule(name, [f"(note (name {name}) (player ?c) (data $?colors))",
+                                   "(picking (id ?id) (targeted TRUE) (ability spell) (colors $?its&:(any-of ?colors ?its)))",
+                                   "?pick <- (may-pick (for ?id) (object ?q))", *things.pattern("q")], ["(retract ?pick)"]))
+    ability.write([], [f"(assert (note (name {name}) (player ?c) (data {_letters(match[2])}) (duration turn)))"])
+
+
+def _letters(text):
+    """ "blue or black" as U B."""
+    return " ".join(COLORS[color.lower()] for color in re.findall(COLOR, text, re.I))
 
 
 @effect(rf"put ({N}|that many) ({COUNTER}) counters? on (.+?)((?: for each| equal to) .+)?(?:, where X is (.+))?")
@@ -983,8 +1040,8 @@ def _also_becomes(ability, match):
 SPAN = {"until end of turn": "(duration turn)", "this turn": "(duration turn)",
         "until your next turn": "(duration next-turn) (player ?c)"}
 SIZE = r"([+-](?:\d+|X))/([+-](?:\d+|X))"
-COLOR = "white|blue|black|red|green"
-GIVEN = rf"(?:{KEYWORD}|ward \{{\d+\}}|ward-[\w-]+|has-[\w-]+|(?:firebending|toxic) \d+|protection from (?:each color|(?:{COLOR})(?:,? and from (?:{COLOR}))*))"
+FROM = rf"(?:each color|(?:{COLOR})(?:,? and from (?:{COLOR}))*)"
+GIVEN = rf"(?:hexproof from {FROM}|{KEYWORD}|ward \{{\d+\}}|ward-[\w-]+|has-[\w-]+|(?:firebending|toxic) \d+|protection from {FROM})"
 KEYWORDS_LIST = rf"{GIVEN}(?:(?:, and |, | and ){GIVEN})*"
 
 
@@ -992,8 +1049,8 @@ def keyword_words(text):
     """ "flying, ward {2}, and protection from red" as rules write them: flying, ward-2, protection-from-R."""
     words = []
     for given in re.findall(GIVEN, text, re.I):
-        if given.lower().startswith("protection"):
-            words += [f"protection-from-{COLORS[c.lower()]}" for c in (COLORS if "each color" in given else re.findall(COLOR, given, re.I))]
+        if " from " in given:
+            words += [f"{given.split()[0].lower()}-from-{COLORS[c.lower()]}" for c in (COLORS if "each color" in given else re.findall(COLOR, given, re.I))]
         else:
             words.append(re.sub(r"[ {}]+", "-", given.lower()).strip("-"))
     return words
@@ -1089,6 +1146,14 @@ def _pump_all(ability, subject, power, toughness, words, span, x, each, more="")
 def _gain(ability, match):
     ref = on_battlefield(several(ability, match[1]))
     _for_a_while(ability, ref, f"layer 6 add-keywords {' '.join(keyword_words(match[2]))}", match[3])
+
+
+@effect(rf"you and (.+?) gain (hexproof(?: from {FROM})?) until end of turn")
+def _all_gain_hexproof(ability, match):
+    """Rules 702.11c and d."""
+    _must_read(ability, f"{match[1]} gain {match[2]} until end of turn")
+    colors = " ".join(word[-1] for word in keyword_words(match[2]) if "-" in word)
+    ability.write([], [f"(assert (note (name player-hexproof{'-from' * bool(colors)}) (data ?c{f' {colors}' if colors else ''}) (duration turn)))"])
 
 
 @effect(r"(.+?) gains? protection from (each color|white|blue|black|red|green) (until end of turn)")
@@ -1803,12 +1868,12 @@ def _add_mana(ability, match):
         ability.todo([], f"(action add-mana) (player ?c) (mana {' '.join(mana)})")
 
 
-@effect(r"add ((?:\{[WUBRGC]\}(?:, or |, | or )?){2,}) for each (.+)")
+@effect(r"add ((?:\{[WUBRGC]\}(?:, or |, | or )?){2,})(?: for each (.+))?")
 def _add_mana_of(ability, match):
     mana = re.findall(r"\{(\w)\}", match[1])
     if len(re.split(r", or |, | or ", match[1])) != len(mana):
         raise Unread(match[0])
-    times = how_many(ability, match[2])
+    times = how_many(ability, match[2]) if match[2] else Amount("1")
     ability.todo(times.lhs, f"(action add-mana-of) (player ?c) (mana {' '.join(mana)}) (count {times.expr})", reads=times.reads)
 
 
@@ -2832,6 +2897,14 @@ def _pay_with_objects(ability, match):
     ability.sacrifices = kept
 
 
+@effect(r"([^.]+?) if (.+)")
+def _trailing_if(ability, match):
+    """The condition is checked first all the same, so it can't be about what the instruction mentions."""
+    if re.search(r"\b(?:it|its|that|they|them|those|able|instead)\b", match[2], re.I) or re.match(r"if |you may ", match[1], re.I):
+        raise Unread(match[0])
+    _must_read(ability, f"if {match[2]}, {match[1]}")
+
+
 @effect(r"if (.+?), (.+?)")
 def _if(ability, match):
     lhs = condition(ability, match[1])
@@ -2886,6 +2959,11 @@ def _condition(ability, text, lasting):
     for pattern, (event, player) in HISTORY.items():
         if re.fullmatch(pattern, text, re.I):
             return _happened(event, player)
+    if (match := re.fullmatch(r"(you've|an opponent has) cast an? (.+ spell) this turn", text, re.I)) and ability is not None and match[2].lower() != "another spell":
+        name = ability.new_name()
+        ability.out.append(rule(name, ["(happened (action cast) (player ?p) (object ?e))", *read_things(match[2]).pattern("e")],
+                                [f"(assert (note (name {name}) (data ?p) (duration turn)))"]))
+        return [f"(exists (note (name {name}) (data {'' if match[1].lower()[0] == 'y' else '~'}?c)))"]
     if match := re.fullmatch(r"an? (\w+) entered the battlefield under your control this turn", text, re.I):
         if match[1].lower() in CARD_TYPES:
             return _happened(f"entered-{CARD_TYPES[match[1].lower()]}")
