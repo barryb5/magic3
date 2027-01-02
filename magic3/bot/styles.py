@@ -484,7 +484,7 @@ class Punisher(Leads):
 
 
 LANDS, MANA = (2, 3), (4, 6)  # what a hand should have: lands, and mana towards the commander with those lands counted
-ENOUGH = 7  # lands in play, after which it can discard the rest
+SETTLED = 7  # lands in play, after which it can discard the rest
 PLENTY = 10  # sources of mana, after which more ramp can wait
 SPARE_LIFE = 5  # it keeps more than this when it pays life to transform its commander
 DEADLY = 10  # poison counters (rule 704.5c)
@@ -1054,7 +1054,7 @@ class CopyCommander(Leads):
         obj = self.game.state.objects.get(data.get("object"))
         if obj is None:
             return super()._cost(data)
-        land = obj.zone == "hand" and is_land(obj.card.data) and len(self._lands_in_play()) < ENOUGH
+        land = obj.zone == "hand" and is_land(obj.card.data) and len(self._lands_in_play()) < SETTLED
         return super()._cost(data) - 1000 * bool(obj.card and obj.card.commander) - 20 * (land or self._needed(obj))
 
     def _discard(self, data):
