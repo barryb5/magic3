@@ -440,6 +440,8 @@ class CardReader:
             self.fact("cast-option", f"(name evoke) (cost {symbols(match[1])}) (instead TRUE)")
         elif match := re.fullmatch(rf"Dash ({MANA})", line, re.I):
             self.fact("cast-option", f"(name dash) (cost {symbols(match[1])}) (instead TRUE)")
+        elif match := re.fullmatch(rf"Blitz ({MANA})", line, re.I):
+            self.fact("cast-option", f"(name blitz) (cost {symbols(match[1])}) (instead TRUE)")
         elif match := re.fullmatch(rf"(Morph|Megamorph|Disguise)(?: ({MANA})|—([^.]+)\.?)", line, re.I):
             cost = read_cost(self, match[2] or match[3])
             if set(cost) - {"cost", "pay-with"}:
@@ -1152,10 +1154,13 @@ class CardReader:
         if (match := re.fullmatch(rf"(?:Each )?([^~]+?) enters? with ({NUMBER}) additional ({COUNTER}) counters? on (?:it|them)", line)) \
                 and not re.match(r"As |If |That ", line):
             return self.others_enter_with(read_things(match[1]), match[3], number(match[2]))
-        if match := re.fullmatch(r"You may have ~ enter as a copy of (?:any|an?) (.+?)(?:, except (.+))?", line):
+        if match := re.fullmatch(r"(?:You may have ~ enter as a copy of|As ~ enters, you may have it become a copy of) (?:any|an?) (.+?)"
+                                 r"( until end of turn)?(?:, except (.+))?", line):
+            if line.startswith("You") and match[2]:
+                raise Unread(line)
             things = read_things(match[1])
             name = self.name()
-            self.fact("enters-as-copy", f"(picks {name}){exceptions(match[2], entering=True)}")
+            self.fact("enters-as-copy", f"(picks {name}){' (duration turn)' * bool(match[2])}{exceptions(match[3], entering=True)}")
             self.write([f"(picking (id ?id) (ability {name}) (controller ?c) (source ?self))", *things.pattern("p")],
                        ["(assert (may-pick (for ?id) (object ?p)))"])
             return True

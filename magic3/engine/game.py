@@ -127,6 +127,16 @@ def copy_data(obj, changes, own=None):
     return {**obj.data, "layout": "token", "keywords": keywords, "faces": [face], "prepares": prepare_spell(obj.data)}
 
 
+def token_data(obj, changes):
+    """The card data of a token that is a copy of this, and which face is up. One of something double-faced has both faces, with these
+    changes to each (rule 707.8a)."""
+    data = obj.card.data
+    if obj.copies or obj.down or data["layout"] not in ("transform", "modal_dfc"):
+        return copy_data(obj, changes), 0
+    given = [*data.get("given", []), *(changes.get("keywords") or [])]
+    return {**data, "faces": [_changed(face, changes) for face in data["faces"]], "given": given}, obj.face
+
+
 def _changed(face, changes):
     face = deepcopy(face)
     without, replaced = changes.get("without") or [], changes.get("set") or []
@@ -588,8 +598,16 @@ class Game:
             if obj.bestowed:
                 return {**obj.card.data, "faces": [obj.printed]}
             return obj.card.data if side == 0 else {**obj.card.data, "faces": obj.card.data["faces"][side:]}
-        changes, = self.rules.stated("enters-as-copy", card_key(obj.card.data["faces"][side]["name"]))
-        return copy_data(original, changes, own=obj.card.data["faces"][side])
+        return copy_data(original, self._as_copy(obj, line), own=obj.card.data["faces"][side])
+
+    def _as_copy(self, obj, line):
+        """What its "enter as a copy" says."""
+        changes, = self.rules.stated("enters-as-copy", card_key(obj.card.data["faces"][self.side(obj, line)]["name"]))
+        return changes
+
+    def copies_for(self, obj, line):
+        """How long this will be a copy of what this line has it enter as, or None for good."""
+        return self._as_copy(obj, line).get("duration")
 
     def _choose_proposal(self, line, proposals):
         may_decline = all(p["optional"] for p in proposals)

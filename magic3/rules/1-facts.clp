@@ -341,6 +341,7 @@
 (deftemplate enters-as-copy
    (slot card) (slot picks) (multislot types) (multislot subtypes) (multislot supertypes) (multislot colors) (multislot keywords)
    (multislot without) (multislot set) (multislot keeps) (slot name) (slot power) (slot toughness)
+   (slot duration)                       ; turn if it is a copy only until end of turn
    (multislot enters-with))              ; counters, in threes: the type it must have, or any, then their kind and number, or X
 
 ; A cast-option called flash is for "You may cast this as though it had flash. If you cast it any time a sorcery couldn't have been

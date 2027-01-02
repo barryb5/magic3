@@ -40,7 +40,7 @@ def move(game, line):
         new.cast, new.host, new.color, new.kind = how_cast, attachments.host_in(line), line.get("color"), line.get("chosen-type")
         new.value = line.get("chosen-value")
         new.granted = [*new.granted, *(["haste"] if line.get("haste") else [])]
-        new.copies, new.bestowed = [{"data": copied}] if copied else [], obj.bestowed
+        new.copies, new.bestowed = [{"data": copied, "duration": game.copies_for(obj, line), "player": new.controller}] if copied else [], obj.bestowed
         if origin == "stack":  # what changed the spell still changes the permanent it becomes (rule 400.7a)
             new.words = obj.words
             game.learn_words(new)
@@ -975,18 +975,19 @@ def create_token(game, line):
     """With `ability`, that step of the effect follows, with the tokens as what was chosen. With `copy`, they are copies of
     that permanent or card, except for the types, colors, keywords, power and toughness given, and any supertype in `without`.
     With `host`, they are Auras attached to it, and aren't created if they can't be (rule 303.4)."""
-    from .game import copy_data  # game.py imports this file
+    from .game import token_data  # game.py imports this file
+    up = 0
     if "copy" in line:
         id = line["copy"]
         obj = game.state.objects.get(id) or game.state.gone.get(id)  # as it last was (rule 608.2h)
         obj = obj or game.state.objects.get(game.state.became.get(id))  # a card exiled from a graveyard to pay for this
         if obj is None:
             return
-        data = copy_data(obj, line)
+        data, up = token_data(obj, line)
         if line.get("halved"):
             seen = game.look(obj) if obj.id in game.state.objects and obj.zone == "battlefield" else game.state.last_known[obj.id]
             for size in ("power", "toughness"):
-                data["faces"][0][size] = {"value": (seen[size] + (line["halved"] == "up")) // 2}
+                data["faces"][up][size] = {"value": (seen[size] + (line["halved"] == "up")) // 2}
     else:
         face = {"name": line["name"], "manaCost": None, "oracleText": "", "supertypes": line.get("supertypes", []), "types": line["types"],
                 "subtypes": line.get("subtypes", []), "colors": line.get("colors", []),
@@ -996,7 +997,7 @@ def create_token(game, line):
     host = attachments.host_in(line)
     if host and host not in attachments.hosts_of_new(game, card_key(data["name"]), line["player"]):
         return
-    tokens = [game.state.add_token(line["player"], data, tapped=line.get("tapped", False), host=host and dict(host),
+    tokens = [game.state.add_token(line["player"], data, face=up, tapped=line.get("tapped", False), host=host and dict(host),
                                    entered=game.state.turn)
               for _ in range(line.get("count", 1))]
     for new in tokens:

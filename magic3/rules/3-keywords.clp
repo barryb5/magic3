@@ -626,6 +626,36 @@
    =>
    (assert (todo (action move) (object ?p) (to hand))))
 
+; Blitz: if this was cast for its blitz cost, it has haste and "When this dies, draw a card", and is sacrificed at the next end
+; step (rule 702.152a). The keyword blitzed stands for the ability in quotation marks.
+(defrule blitz-haste
+   (logical (permanent (id ?p) (paid blitz) (timestamp ?t)))
+   =>
+   (assert (effect (source ?p) (timestamp ?t) (duration source) (affects ?p) (operations layer 6 add-keywords haste blitzed))))
+
+(defrule blitz-dies
+   (happened (id ?event) (from battlefield) (to graveyard) (was ?p))
+   (permanent (id ?p) (controller ?c) (keywords $? blitzed $?))
+   =>
+   (assert (trigger-pending (ability blitz-draw) (source ?p) (controller ?c) (event ?event))))
+
+(defrule blitz-draw
+   (resolving (ability blitz-draw) (controller ?c))
+   =>
+   (assert (todo (action draw) (player ?c) (count 1))))
+
+(defrule blitz-later
+   (happened (action enter-battlefield) (object ?p))
+   (permanent (id ?p) (controller ?c) (paid blitz) (timestamp ?t))
+   =>
+   (assert (note (name later) (source ?p) (player ?c) (data blitz-sacrifice end any ?p) (timestamp ?t))))
+
+(defrule blitz-sacrifice
+   (resolving (ability blitz-sacrifice) (controller ?c) (about ?p))
+   (permanent (id ?p) (controller ?c) (left FALSE))
+   =>
+   (assert (todo (action sacrifice) (object ?p))))
+
 ; --- Hideaway. (note (name hidden) (source ?permanent) (data ?card)) links a permanent to the card it exiled (rule 607.2a) ---
 
 (defrule hideaway-resolve

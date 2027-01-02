@@ -145,9 +145,9 @@ def quantity(ability, text):
     """What follows "equal to" or "where X is": "the number of creatures you control", "its power"."""
     if match := re.fullmatch(r"twice (.+)", text, re.I):
         return quantity(ability, match[1]).times(2)
-    if match := re.fullmatch(r"(\d+) plus (.+)", text, re.I):
+    if match := re.fullmatch(rf"({NUMBER}) plus (.+)", text, re.I):
         base = quantity(ability, match[2])
-        return Amount(f"(+ {match[1]} {base.expr})", base.lhs, base.reads)
+        return Amount(f"(+ {number(match[1])} {base.expr})", base.lhs, base.reads)
     if (match := re.fullmatch(r"(.+) you controlled as you cast ~", text, re.I)) and ability.spell:
         value, name = quantity(ability, f"{match[1]} you control"), ability.new_name()
         ability.out.append(rule(name, [f"(happened (action cast) (card {ability.card}) (object ?spell) (player ?c))", *value.lhs],
@@ -498,7 +498,7 @@ def _flash_for_now(ability, match):
     ability.write([], ["(assert (note (name may-flash) (data ?c) (duration turn)))"])
 
 
-@effect(r"choose ((?:up to \w+ )?(?:other |another )?target .+)")
+@effect(r"choose ((?:up to \w+ |any number of )?(?:other |another )?target .+)")
 def _choose_target(ability, match):
     if match[1].lower() in ("target player", "target opponent"):
         who(ability, match[1])
@@ -2363,17 +2363,28 @@ def _become_copy(ability, match):
                  + (f" (duration {'turn' if 'end' in span else 'next-turn'}) (player ?c)" if span else ""), reads=ref.group)
 
 
-@effect(rf"(?:({WHO}) )?creates? (a|two|three) (tapped )?(and attacking )?tokens? that(?:'s| are) (?:a )?cop(?:y|ies) of (.+?)(?:,? except (.+))?")
+@effect(rf"(?:({WHO}) )?creates? ({N}|that many) (tapped )?(and attacking )?tokens? that(?:'s| are) (?:a )?cop(?:y|ies) of (.+?)(?:,? except (.+?))?"
+        r"(?:, where X is (.+))?")
 def _copy_token(ability, match):
-    player, many, tapped, attacking, of, but = match.groups()
+    player, many, tapped, attacking, of, but, x = match.groups()
+    value = _worth(ability, many, None, x)
     ref = what(ability, of)
     if ref.kind not in ("permanent", "zone-card") or ref.plural and not ref.group or ref.var in ability.removed and ref.kind != "permanent":
         raise Unread(match[0])  # a permanent that has left is copied as it last was (rule 608.2h)
     maker = who(ability, player or "you")
-    ability.todo([*ref.lhs, *maker.lhs], f"(action create-token) (player {maker.var}) (count {number(many)}) (copy {ref.var}){exceptions(but)}"
-                 + (" (tapped TRUE)" if tapped else "") + (" (attacking TRUE)" if attacking else ""), reads=ref.group)
+    ability.todo([*ref.lhs, *maker.lhs, *value.lhs], f"(action create-token) (player {maker.var}) (count {value.expr}) (copy {ref.var}){exceptions(but)}"
+                 + (" (tapped TRUE)" if tapped else "") + (" (attacking TRUE)" if attacking else ""), reads=ref.group or value.reads)
     ability.made += 1
     ability.it = _new_tokens(many != "a" or ref.group) if ability.made == 1 else None
+
+
+@effect(r"for each of (?:them|those (?:creatures|permanents)), (create .+)")
+def _token_for_each(ability, match):
+    """Each of these in turn is "that creature"."""
+    ref = on_battlefield(what(ability, "them"))
+    ability.it = replace(ref, plural=False)
+    _must_read(ability, match[1])
+    ability.it = ability.it and replace(ability.it, plural=True)
 
 
 def _new_tokens(plural):
