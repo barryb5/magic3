@@ -34,6 +34,15 @@ STINGS = re.compile(r"\bdeals? (?:(?:\d+|x|that much) )?damage (?:equal to its p
 MULTIPLIES = re.compile(r"deals (?:double|triple|twice) that damage|loses life equal to the life (?:they|that player) lost")
 SACRIFICES = re.compile(r"(?:each opponent|target player|target opponent) sacrifices (?:a|an|\w+) [^.]*?(?:creature|planeswalker|permanent)")
 
+COPIES = re.compile(r"\bcop(?:y|ies) of (?:up to \w+ )?(?:an? |any )?(?:other |another )?(?:target )?creature(?! cards?\b| (?:you don't|an opponent) )(?: you control)?(?: with mana value (\d+) or less)?|"
+                    r"target creatures? you control\. (?:for each of (?:them|those creatures), )?create a token that's a copy of (?:that creature|it)")
+ENTERS_AS = re.compile(r"\benters? as a copy|\benters, you may have it become a copy")
+DOUBLES = re.compile(r"copy target ((?:[^.]* )?(?:spell|ability)[^.]*)")
+BRINGS = re.compile(r"put (?:a|your) commander [^.]*from the command zone onto the battlefield")
+ENTERS = re.compile(r"when(?:ever)? [^,.\n]*\benters\b")
+CHEAPER = re.compile(r"(?:^|\n)(?:each )?([\w, ]*?)\bspells? you cast(?: that's ([\w, ]+?))? costs? \{(\d+)\} less to cast")
+COLORS = {"white": "W", "blue": "U", "black": "B", "red": "R", "green": "G"}
+
 
 @functools.lru_cache(None)
 def clean(text):
@@ -162,3 +171,71 @@ def _roles(oracle, types):
         if spell and TEAM.search(does):
             found.add("team-pump")
     return frozenset(found)
+
+
+# --- Mana, for those who count towards something dear ---
+
+def mana_made(words):
+    """The choices of mana that these words add, each a list of letters. Nothing for an amount that depends on the game."""
+    if found := re.match(r"((?:\{[wubrgc]\}(?:, | or |, or )?)+)", words):
+        return [[letter.upper() for letter in re.findall(r"\w", part)] for part in re.split(r", or | or |, ", found[1]) if part]
+    if found := re.match(r"(?:an additional )?(\w+) mana (?:of (?:any|the chosen)|in any combination)", words):
+        return [[color] * NUMBERS.get(found[1], 0) for color in "WUBRG"] if found[1] in NUMBERS else []
+    return []
+
+
+def mana_abilities(text):
+    """(the mana symbols it costs, the choices it adds, whether it can be used only once, and whether it is only for some things), for each
+    mana ability of a permanent that it can use whatever else is in play."""
+    for line in clean(text).split("\n"):
+        found = re.match(r"(?:[\w' ]+ — )?([^:\"]*): add ([^\"]*)", line)
+        if not found or "activate only if" in line or re.search(r"sacrifice (?:an?|another|two) |discard a |\btap an|remove", found[1]):
+            continue
+        if adds := mana_made(found[2]):
+            cost = [s.upper() for s in re.findall(r"\{([^}]+)\}", found[1]) if s != "t"]
+            yield cost, adds, bool(re.search("sacrifice|exile", found[1])), "spend this mana only" in line
+
+
+def extra_mana(text):
+    """What an Aura adds to the mana of the land it is on."""
+    found = re.search(r"enchanted (?:land|forest|\w+) is tapped for mana, its controller adds an additional ([^.\n]*)", clean(text))
+    return mana_made(found[1]) if found else []
+
+
+def ritual(face):
+    """The choices of mana that an instant or sorcery adds, if that is all it is for."""
+    found = {"Instant", "Sorcery"} & set(face["types"]) and re.match(r"add ([^\n]*)", clean(face["oracleText"]))
+    return mana_made(found[1]) if found else []
+
+
+def discount(text, face):
+    """How much less this face costs to cast for somebody who has a permanent with this text."""
+    total = 0
+    letters = {*face.get("colors", []), *(part for s in (face["manaCost"] or {"symbols": []})["symbols"] for part in s.split("/"))}
+    has = {name for name, letter in COLORS.items() if letter in letters} \
+        | {kind.lower() for field in ("types", "subtypes", "supertypes") for kind in face.get(field, [])}
+    for before, after, less in CHEAPER.findall(clean(text)):
+        words = f"{before} {after}"
+        wanted = set(re.findall(r"\w+", words)) - {"and", "or"}
+        fits = any if re.search(r"\b(?:and|or)\b|,", words) else all
+        total += int(less) * (not wanted or fits(word in has for word in wanted))
+    return total
+
+
+def toward(face, boss):
+    """How much mana a card in hand that isn't a land adds towards casting this commander. Less what it costs, if it does that only once."""
+    text, value = clean(face["oracleText"]), (face["manaCost"] or {"manaValue": 0})["manaValue"]
+    if COPIES.search(text):
+        return 0
+    if adds := ritual(face):
+        return max(max(map(len, adds)) - value, 0)
+    found = [discount(text, boss), max(map(len, extra_mana(text)), default=0)]
+    for cost, adds, once, _ in mana_abilities(text):
+        in_hand = "exile this card from your hand" in text or re.search(r"exile [^:\n]* from your hand: add", text)
+        found.append(max(map(len, adds)) - len(cost) - (value if once and not in_hand else 0))
+    for line in re.split(r"\n|•", text):
+        fetched = re.search(r"search your library for ([^.]*?(?:land|forest|plains|island|swamp|mountain)[^.]*)", line)
+        if fetched and "onto the battlefield" in line and not re.match(r"(?:[\w' ]+ — )?whenever", line):
+            many = re.search(r"up to (\w+)", fetched[1])
+            found.append(1 if "one onto the battlefield" in line or not many else NUMBERS.get(many[1], 1))
+    return max(found)
