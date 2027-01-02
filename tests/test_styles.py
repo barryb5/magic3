@@ -48,7 +48,7 @@ class DeckStyleTest(StyleCase):
         self.assertIs(type(bot_for({}, self.game, 0)), Value)
 
     def test_an_unknown_style_is_refused_with_the_names_that_exist(self):
-        with self.assertRaisesRegex(ValueError, "aggro, big-spells, control, punisher, tribal, value"):
+        with self.assertRaisesRegex(ValueError, "aggro, big-spells, control, copy-commander, punisher, tribal, value"):
             bot_for({"playstyle": "agro"}, self.game, 0)
 
     def test_the_six_decks_each_have_their_own(self):
@@ -61,7 +61,7 @@ class DeckStyleTest(StyleCase):
             "voja-jaws-of-the-conclave": "tribal", "valgavoth-harrower-of-souls": "punisher"})
 
     def test_every_style_has_a_name(self):
-        self.assertEqual(set(styles.STYLES), {"aggro", "control", "value", "big-spells", "tribal", "punisher"})
+        self.assertEqual(set(styles.STYLES), {"aggro", "control", "value", "big-spells", "tribal", "punisher", "copy-commander"})
 
 
 class AggroTest(StyleCase):
