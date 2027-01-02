@@ -659,6 +659,15 @@ class AttackTest(CopyCase):
         self.game.state.players[2].lost = True
         self.assertEqual(self.attacks(boss), [1])
 
+    def test_104_3c_no_attack_that_draws_from_an_empty_library_first(self):
+        """It would lose before its creatures deal damage."""
+        boss = self.boss(face=1)
+        self.game.state.players[2].lost = True
+        self.put(0, "Enchantment", text="Whenever you attack a player with one or more creatures with power 4 or greater, draw a card.")
+        self.assertEqual(self.attacks(boss), [1])
+        self.leave(0)
+        self.assertEqual(self.attacks(boss), [None])
+
     def test_no_risk_while_it_can_still_be_copied(self):
         boss = self.boss()
         for p in (1, 2):

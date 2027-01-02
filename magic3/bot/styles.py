@@ -494,6 +494,7 @@ AWAY = re.compile(r"the owner of target |target [^.\n]*phases? out")  # bad for 
 DRAWS = re.compile(r"whenever (?:you cast a creature spell|a(?:nother)? (?:nontoken )?creature you control enters)[^\n]*(?<!may )draw a card")
 WALKS = re.compile(r"(?:^|\n)\[?(?:\+\d+|0)\]?: add ([^.\n]*)")  # a loyalty ability that makes mana and costs no loyalty
 TAKES = 2  # about how many cards what its commander does as it enters takes from its library
+ATTACKING = re.compile(r"whenever you attack[^\n.]*, draw (?:a|that many) cards?")
 HITS = re.compile(r"whenever (?:a|another) creature you control deals combat damage to a player, draw a card")
 CASTING = re.compile(r"whenever (a player|an opponent) casts an? (\w+ )?spell([^\n]*?(?:that player|they lose|(?:that player|who) loses)[^\n]*)")  # hurts who does
 POISONS = re.compile(r"deals combat damage to a player, (?:they|that player) gets? that many poison counters")
@@ -1132,6 +1133,8 @@ class CopyCommander(Leads):
         """No more attackers than it has cards to draw, if it must draw one for each that hits, unless they win the game."""
         draws, objects = sum(bool(o.card and HITS.search(clean(o.printed["oracleText"]))) for o, _ in self._seen(self.player)), self.game.state.objects
         most = max(self._library() - 2, 0) // draws if draws else len(plan)
+        if self._library() < sum(bool(o.card and ATTACKING.search(clean(o.printed["oracleText"]))) for o, _ in self._seen(self.player)):
+            return {}  # it would lose before any damage
         wins = len(self._opponents()) == 1 and any(boss.id in plan and self._finishes(boss, plan[boss.id]["defender"]) for boss in self._bosses())
         if len(plan) <= most or wins:
             return plan
