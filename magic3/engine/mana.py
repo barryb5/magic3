@@ -83,9 +83,9 @@ def _solve(need, plain, filters, unused, failed):
     state = (frozenset((+need).items()), unused)
     if state in failed:
         return None
-    # Mana that does something for this spell first, then the least flexible, and lands that make extra mana last.
+    # Mana that does something for this spell first, then the least flexible, and lands that make extra mana later. Cards in hand last.
     choices = sorted(plain + [filters[i][0] for i in unused if filters[i][0]],
-                     key=lambda choice: (not any(ability and _helps(ability) for ability, _ in choice), len(choice), any(ability and "bonuses" in ability for ability, _ in choice)))
+                     key=lambda choice: (not any(ability and _helps(ability) for ability, _ in choice), any(ability and ability.get("exile") for ability, _ in choice), len(choice), any(ability and "bonuses" in ability for ability, _ in choice)))
     if (plan := _search(choices, need)) is not None:
         return plan
     for i in sorted(unused):

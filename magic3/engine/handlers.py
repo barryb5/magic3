@@ -246,7 +246,7 @@ def add_mana(game, line):
         player.kept_all_turn.update(line["mana"])
     if "rider" in line:
         player.riders += [(mana, line["rider"], line["source"]) for mana in line["mana"]]
-    game.happened("add-mana", player=line["player"], mana=line["mana"], source=line.get("source"))
+    game.happened("add-mana", player=line["player"], mana=line["mana"], source=line.get("source"), ability=line.get("ability"))
 
 
 def add_mana_of(game, line):
@@ -256,7 +256,7 @@ def add_mana_of(game, line):
     mixes = list(itertools.combinations_with_replacement(line["mana"], line["count"]))
     picked = yield from game.ask(line["player"], "mana", "Which mana?", [
         ("Add " + "".join(mix), {"mana": list(mix)}) for mix in mixes])
-    return [{"action": "add-mana", "player": line["player"], "mana": picked["mana"], "duration": line.get("duration")}]
+    return [{"action": "add-mana", "player": line["player"], "mana": picked["mana"], "duration": line.get("duration"), **{k: line[k] for k in ("source", "ability") if k in line}}]
 
 
 def gain_life(game, line):
@@ -275,8 +275,8 @@ def lose_life(game, line):
 
 def damage(game, line):
     """Damage from `source` to a `player` or an `object`. Set `combat` for combat damage."""
-    source = game.state.objects.get(line["source"])
-    seen = game.look(source) if source and source.zone == "battlefield" else game.state.last_known.get(line["source"]) or {"keywords": []}
+    source = game.state.objects.get(line.get("source"))
+    seen = game.look(source) if source and source.zone == "battlefield" else game.state.last_known.get(line.get("source")) or {"keywords": []}
     keywords = seen["keywords"]
     event = {name: line[name] for name in ("player", "object") if name in line}
     if "player" in line:
@@ -305,7 +305,7 @@ def damage(game, line):
                 follow.append({"action": "add-counters", "object": obj.id, "counters": {name: -line["amount"]}})
     if "lifelink" in keywords:
         follow.append({"action": "gain-life", "player": seen["controller"], "amount": line["amount"]})
-    game.happened("damage", source=line["source"], amount=line["amount"], combat=line.get("combat", False), by=seen.get("controller"), **event)
+    game.happened("damage", source=line.get("source"), amount=line["amount"], combat=line.get("combat", False), by=seen.get("controller"), **event)
     return follow
 
 
@@ -564,9 +564,12 @@ def new_targets(game, line):
 def cast(game, line):
     """Lets a player cast a spell without paying its mana cost: `object`, or one of these `types` from their hand.
     With `face`, it is cast as that side. An object the same effect has just exiled may be named by its old ID.
-    With `count`, up to that many of them are cast, one after another. With `play`, a land may be played instead."""
-    for _ in range(line.get("count", 1)):
+    With `count`, up to that many of them are cast, one after another. With `play`, a land may be played instead. With `pays`, its
+    costs are paid. `otherwise` is the step that follows if nothing was cast."""
+    for n in range(line.get("count", 1)):
         if not (yield from _cast_one(game, line)):
+            if n == 0 and "otherwise" in line:
+                yield from then(game, {"ability": line["otherwise"]})
             return
 
 
@@ -576,14 +579,14 @@ def _cast_one(game, line):
         return
     cards = [state.became.get(line["object"], line["object"])] if "object" in line else line.get("objects") or state.zone("hand", player)
     actions = [a for a in game.find_actions(player, free=[state.objects[id] for id in cards if id in state.objects],
-                                            face=line.get("face"), land=line.get("play", False))
+                                            face=line.get("face"), land=line.get("play", False), paying=line.get("pays", False))
                if _is_any(game, obj := state.objects[a["object"]], face := obj.card.data["faces"][a["face"]], line)
                and ("amount" not in line or face["manaCost"]["manaValue"] <= line["amount"])]
     if not actions:
         return
     verb = "play" if line.get("play") else "cast"
     options = [(game.label(a), a) for a in actions] + [(f"Don't {verb}", {"action": "decline"})]
-    action = yield from game.ask(player, "cast", f"{verb.capitalize()} {'it' if line.get('play') else 'a spell'} without paying its mana cost?", options)
+    action = yield from game.ask(player, "cast", f"{verb.capitalize()} {'it' if line.get('play') else 'a spell'}{'' if line.get('pays') else ' without paying its mana cost'}?", options)
     if action["action"] == "play-land":
         yield from game.play_land(action)
     elif action["action"] == "cast":
@@ -638,7 +641,7 @@ def choose_together(game, lines):
 
 def choose(game, line):
     """Between `least` and `count` of these `objects`, or of whatever rules say may be picked for this line's `ability`.
-    With `from` hand, they are the cards there of the line's types. Not targets."""
+    With `from` hand, they are the cards there of the line's types, and with command, the player's commanders there. Not targets."""
     player = line["player"]
     if game.state.players[player].lost:
         return []
@@ -647,6 +650,8 @@ def choose(game, line):
     elif line.get("from") == "hand":
         left = [{"object": id} for id in game.state.zone("hand", player) if _fits(game, id, line)
                 and (not line.get("drawn") or game.state.objects[id].drawn == game.state.turn)]
+    elif line.get("from") == "command":
+        left = [{"object": id} for id in game.state.zone("command", player) if game.state.objects[id].card.commander]
     else:
         found, = announce.candidates(game, [{**game.resolving, "ability": line["ability"], "controller": player}])
         left = found[1]
@@ -747,7 +752,8 @@ def search(game, line):
     `shuffle` is false. Cards that go to the library go on top of it once it is shuffled. With `rest`, only the first card
     goes to `to`, and the others go there. With `only` as well, those of this type go to `to` and the others there.
     With `from` either, it is of the graveyard and, if the player likes, the library, which is shuffled only then.
-    With `whose`, it is that player's library. With `reveals` they are shown to everyone."""
+    With `whose`, it is that player's library. With `reveals` they are shown to everyone. With `unalike`, one of that many cards with
+    different names goes to `to`, at random, and the rest stay."""
     state, player, chosen = game.state, line["player"], []
     owner = line.get("whose", player)
     if state.players[player].lost:
@@ -771,6 +777,9 @@ def search(game, line):
         chosen.append(pick["object"])
     if line.get("reveals"):
         _reveal(game, player, chosen)
+    if "unalike" in line:
+        unalike = len({state.objects[id].printed["name"] for id in chosen}) == len(chosen) == line["unalike"]
+        chosen = [game.random.choice(chosen)] if unalike else []
     moves = [{"action": "move", "object": id, "to": line["to"], "controller": player,
               "tapped": line.get("tapped", False)} for id in chosen]
     if "only" in line:

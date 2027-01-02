@@ -204,5 +204,88 @@ class EtaliTest(Case):
         self.assertEqual(self.game.state.players[1].poison, 0)
 
 
+class HelpersTest(Case):
+    """Cards of the deck that Etali leans on, with their own text."""
+
+    def setUp(self):
+        keys = ["ragavan-nimble-pilferer", "dualcaster-mage", "flare-of-duplication", "chaos-warp", "generator-servant", "delighted-halfling",
+                "seething-song", "twinflame", ETALI]
+        self.new_game(2, **MORE, **{key: REAL[key] for key in keys})
+
+    def etali_costs(self):
+        return [a for a in self.game.available_actions(0) if a["action"] == "cast" and a["card"] == "etali-primal-conqueror"]
+
+    def test_ragavan_steals_a_card_to_cast_for_its_cost(self):
+        ragavan = self.put("ragavan-nimble-pilferer")
+        for id in list(self.game.state.library(1)):
+            self.game.state.remove(self.game.state.objects[id])
+        self.put("small", 1, "library")
+        self.do({"action": "damage", "source": ragavan.id, "player": 1, "amount": 2, "combat": True})
+        self.go()
+        self.assertEqual((self.tokens(), names(self.game, "exile")), (["treasure"], ["small"]))
+        self.pool("R")
+        action, = [a for a in self.game.available_actions(0) if a["card"] == "small"]
+        self.assertEqual(action["cost"], ["1"])
+        self.auto(self.game.cast(action))
+        self.go()
+        self.assertIn("small", self.field())
+
+    def test_707_10c_dualcaster_copies_a_spell_with_a_new_target(self):
+        bolt = self.put("bolt", 1, "stack")
+        bolt.choices = {"targets": [{"player": 0, "slot": 1, "mode": None}], "x": 0}
+        mage = self.put("dualcaster-mage", zone="hand")
+        self.auto(self.game.carry_out([{"action": "move", "object": mage.id, "to": "battlefield"}]))
+        self.go("Bolt", "Player 1")
+        self.assertEqual((self.life(0), self.life(1)), (37, 37))
+
+    def test_flare_sacrifices_a_red_creature_that_isnt_a_token(self):
+        self.put("dualcaster-mage"), self.put("big")
+        rite = self.put("rite", 0, "stack")
+        rite.choices = {"targets": [], "x": 0}
+        self.put("flare-of-duplication", zone="hand")
+        action, = [a for a in self.game.available_actions(0) if a["card"] == "flare-of-duplication"]
+        self.auto(self.game.cast(action), "Rite")
+        self.assertEqual(self.field(), ["big"])
+        self.go("Rite")
+        self.assertEqual(self.life(0), 42)
+
+    def test_chaos_warp_may_put_down_another_permanent(self):
+        for top, found in (("relic", ["relic"]), ("rite", [])):
+            self.setUp()
+            for id in list(self.game.state.library(1)):
+                self.game.state.remove(self.game.state.objects[id])
+            self.game.random.shuffle = lambda ids, top=top: ids.sort(key=lambda id: self.game.state.objects[id].key == top)
+            self.put(top, 1, "library")
+            big = self.put("big", 1)
+            self.spell("chaos-warp", 0, big)
+            self.auto(self.game.resolve_top())
+            self.assertEqual(self.field(1), found)
+
+    def test_mana_for_etali(self):
+        self.put(ETALI, zone="hand")
+        self.put("generator-servant"), self.pool("RRRR")
+        self.assertEqual(self.etali_costs(), [])
+        self.pool("RRRRR")
+        self.auto(self.game.cast(self.etali_costs()[0]))
+        self.go("Don't")
+        etali, = [o for o in self.game.state.permanents() if o.key == "etali-primal-conqueror"]
+        self.assertIn("haste", self.seen(etali)["keywords"])
+        self.assertNotIn("generator-servant", self.field())
+
+    def test_halfling_makes_etali_safe_from_counterspells(self):
+        self.put(ETALI, zone="hand")
+        self.put("delighted-halfling"), self.pool("RRRRRR")
+        self.auto(self.game.cast(self.etali_costs()[0]))
+        spell, = self.game.state.zone("stack")
+        self.do({"action": "counter", "object": spell})
+        self.assertEqual(self.game.state.zone("stack"), [spell])
+
+    def test_seething_song(self):
+        self.pool("")
+        self.spell("seething-song", 0)
+        self.auto(self.game.resolve_top())
+        self.assertEqual(self.game.state.players[0].pool, list("RRRRR"))
+
+
 if __name__ == "__main__":
     unittest.main()
