@@ -1,7 +1,8 @@
 # magic3
 
 Plays real games of Magic: the Gathering to measure how consistent a Commander deck is. Python runs the game; cards are CLIPS rules.
-The design, and what is and isn't built: https://claude.ai/artifact/7nSjo2mxV9gYp29v13eFN7
+The artifact for this project is the Claude Docs document "Magic simulator: goals and design": https://claude.ai/artifact/7nSjo2mxV9gYp29v13eFN7
+It holds the design, what is and isn't built, and the status of tasks.
 
 ## Finding things
 
