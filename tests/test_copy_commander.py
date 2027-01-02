@@ -7,7 +7,7 @@ from magic3.bot import roles
 from magic3.bot.styles import CopyCommander, bot_for
 from magic3.engine.combat import Attack
 from tests.test_casino_wordings import MORE, Case
-from tests.test_engine import card
+from tests.test_engine import card, names
 from tests.test_styles import StyleCase
 
 REAL = json.loads((Path(__file__).parent.parent / "decks" / "big-balls-casino.json").read_text(encoding="utf-8"))["cards"]
@@ -101,7 +101,7 @@ class MulliganTest(CopyCase):
         for key, adds in {"sol-ring": 2, "seething-song": 2, "simian-spirit-guide": 1, "ruby-medallion": 1, "emerald-medallion": 0, "goblin-anarchomancer": 1,
                           "cultivate": 1, "rampant-growth": 1, "sakura-tribe-elder": 1, "arboreal-grazer": 0, "cursed-mirror": 0, "twinflame": 0,
                           "orthion-hero-of-lavabrink": 0, "birds-of-paradise": 1, "fanatic-of-rhonas": 1, "delighted-halfling": 1, "wild-growth": 1,
-                          "utopia-sprawl": 1, "tinder-wall": 1, "evolution-charm": 0, "beast-within": 0, "atalan-jackal": 0}.items():
+                          "utopia-sprawl": 1, "tinder-wall": 1, "evolution-charm": 0, "beast-within": 0, "atalan-jackal": 0, "carpet-of-flowers": 0}.items():
             self.assertEqual(self.bot._toward(REAL[key]), adds, key)
 
     def test_103_5_two_or_three_lands_with_ramp_for_four_to_six(self):
@@ -187,6 +187,18 @@ class EarlyTest(CopyCase):
         self.assertIs(self.casts(big, rock), rock)
         self.lands(2)
         self.assertIs(self.casts(big, rock), big)
+
+    def test_it_does_not_draw_its_whole_library(self):
+        self.lands(8)
+        big, library = self.put(0, pt=(9, 9), cost="{9}"), self.game.state.zone("library", 0)
+        draws = self.put(0, "Sorcery", text="Draw cards equal to the greatest power among creatures you control.", zone="hand")
+        self.assertIs(self.casts(draws), draws)
+        for id in library[16:]:
+            self.game.state.move(self.game.state.objects[id], "exile")
+        self.assertIsNone(self.casts(draws))
+        self.assertIsNone(self.free(draws))
+        self.game.state.move(big, "exile")
+        self.assertFalse(self.bot._decks_itself("draw two cards."))
 
     def test_it_looks_for_the_colors_of_its_commander(self):
         self.real(ETALI, "command").card.commander = True
@@ -407,6 +419,16 @@ class CopyTest(CopyCase):
         self.assertEqual(self.ask("cost", *[("", {"object": o.id}) for o in (boss, other)])["object"], other.id)
 
 
+    def test_no_copies_with_hardly_any_library(self):
+        self.boss()
+        twin = self.put(0, "Sorcery", text=TWIN, zone="hand")
+        self.assertIs(self.casts(twin), twin)
+        for id in self.game.state.zone("library", 0)[7:]:
+            self.game.state.move(self.game.state.objects[id], "exile")
+        self.assertIsNone(self.casts(twin))
+        self.assertFalse(self.bot._can_copy_again())
+
+
 class TransformTest(CopyCase):
     def setUp(self):
         super().setUp()
@@ -522,7 +544,8 @@ class AttackTest(CopyCase):
 class PlayedTest(Case):
     """The bot makes every choice of its own in the real engine, with cards of the real deck."""
     KEYS = [ETALI, "twinflame", "electroduplicate", "cursed-mirror", "orthion-hero-of-lavabrink", "jaxis-the-troublemaker", "rionya-fire-dancer", "seething-song",
-            "generator-servant", "arcane-signet", "flare-of-duplication", "mountain", "sol-ring", "ruby-medallion", "dualcaster-mage", "goblin-anarchomancer"]
+            "generator-servant", "arcane-signet", "flare-of-duplication", "mountain", "sol-ring", "ruby-medallion", "dualcaster-mage", "goblin-anarchomancer",
+            "simian-spirit-guide", "tinder-wall", "hellkite-courser", "return-the-favor", "swiftfoot-boots", "forest", "beast-whisperer", "rishkars-expertise"]
 
     def setUp(self):
         self.new_game(3, **MORE, **{key: REAL[key] for key in self.KEYS})
@@ -540,6 +563,8 @@ class PlayedTest(Case):
         obj = self.put(ETALI, zone=zone)
         obj.card.commander, obj.face, obj.ready = True, face, True
         return obj
+
+    ask = StyleCase.ask
 
     def board(self, *keys, zone="battlefield"):
         found = [self.put(key, zone=zone) for key in keys]
@@ -591,6 +616,62 @@ class PlayedTest(Case):
         self.etali("battlefield")
         self.board(*["mountain"] * 7)
         self.board("electroduplicate", zone="hand")
+        self.main_phase()
+        self.assertEqual(self.small(), 6)
+
+    def test_a_card_exiled_from_hand_for_mana_pays_only_for_its_commander(self):
+        for more, expected in (("swiftfoot-boots", []), ("mountain", ["Etali, Primal Conqueror"])):
+            self.setUp()
+            self.etali()
+            self.board(*["mountain"] * (1 if more == "swiftfoot-boots" else 5))
+            self.board("simian-spirit-guide", more, zone="hand")
+            self.assertEqual([name for _, name in self.main_phase() if name != "Small"], expected)
+            self.assertEqual("simian-spirit-guide" in names(self.game, "exile"), bool(expected))
+
+    def test_a_card_exiled_from_hand_for_mana_isnt_a_creature_to_cast(self):
+        self.etali()
+        self.board(*["mountain"] * 3)
+        self.board("simian-spirit-guide", zone="hand")
+        self.assertEqual(self.main_phase(), [])
+
+    def test_it_pays_no_price_with_mana_that_it_can_make_once(self):
+        self.etali()
+        self.board("tinder-wall")
+        self.game.find_actions(0, free=[])
+        options = ("Pay {1}", {"accept": True}), ("Don't", {"accept": False})
+        self.assertFalse(self.ask("offer", *options, prompt="Ward: pay {1}.")["accept"])
+        self.board("mountain")
+        self.game.find_actions(0, free=[])
+        self.assertTrue(self.ask("offer", *options, prompt="Ward: pay {1}.")["accept"])
+
+    def test_tinder_wall_pays_for_its_commander(self):
+        self.etali()
+        self.board("tinder-wall", *["mountain"] * 5)
+        self.assertEqual(self.main_phase()[0], ("cast", "Etali, Primal Conqueror"))
+        self.assertNotIn("tinder-wall", self.field())
+
+    def test_hellkite_courser_brings_its_commander(self):
+        self.etali()
+        self.board(*["mountain"] * 6)
+        self.board("hellkite-courser", zone="hand")
+        self.main_phase()
+        self.assertEqual(self.small(), 3)
+        self.assertTrue(self.commander())
+        self.game.state.steps = ["end"]
+        self.auto(self.game._play_steps())
+        self.assertEqual([self.game.state.objects[id].card.commander for id in self.game.state.zone("command", 0)], [True])
+
+    def test_707_10_return_the_favor_copies_what_its_commander_does_as_it_enters(self):
+        self.etali()
+        self.board(*["mountain"] * 10)
+        self.board("return-the-favor", zone="hand")
+        self.main_phase()
+        self.assertEqual(self.small(), 6)
+
+    def test_707_10_return_the_favor_copies_an_ability_that_copies_its_commander(self):
+        self.etali("battlefield")
+        self.board("orthion-hero-of-lavabrink", *["mountain"] * 5)
+        self.board("return-the-favor", zone="hand")
         self.main_phase()
         self.assertEqual(self.small(), 6)
 

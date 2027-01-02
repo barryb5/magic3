@@ -487,6 +487,7 @@ LANDS, MANA = (2, 3), (4, 6)  # what a hand should have: lands, and mana towards
 PLENTY = 10  # sources of mana, after which more ramp can wait
 SPARE_LIFE = 5  # it keeps more than this when it pays life to transform its commander
 DEADLY = 10  # poison counters (rule 704.5c)
+THIN = 8  # cards in its library. It leaves that many when it draws, and makes no copies with fewer, as each exiles some
 POISONS = re.compile(r"deals combat damage to a player, (?:they|that player) gets? that many poison counters")
 
 
@@ -502,9 +503,16 @@ class CopyCommander(Leads):
         self.paying = None  # the action that it is tapping mana for
         self.wanted = None  # and the mana that the next of those taps should make
         self.way = None  # what _way found for this decision
+        self.doing = {}  # the last thing it cast or activated
 
     def choose(self, decision):
         self.decision, self.way = decision, None
+        picked = self._pick(decision)
+        if decision.kind in ("priority", "cast") and (data := decision.options[picked].data)["action"] in ("cast", "activate"):
+            self.doing = data
+        return picked
+
+    def _pick(self, decision):
         if decision.kind == "priority":
             if self.turn != (now := self.game.state.turn):
                 self.turn, self.used = now, set()
@@ -576,7 +584,8 @@ class CopyCommander(Leads):
 
     def _lasting(self, action):
         """How to pay for this without mana that can only be made once, or None."""
-        cost, sources = action.get("cost", []), self._usable(action, once=False)
+        cost = min((play["cost"] for play in action.get("plays") or []), key=lambda cost: super(CopyCommander, self)._mana({"cost": cost}), default=action.get("cost", []))
+        sources = self._usable(action, once=False)
         plan = self._plan(cost, self._pool(), sources)
         return self._plan(cost, self._pool(), sources, life=True) if plan is None else plan
 
@@ -594,6 +603,8 @@ class CopyCommander(Leads):
         option = max(decision.options, key=lambda o: self._priority(o.data))
         action, self.paying = option.data, None
         if action["action"] not in ("cast", "activate") or action.get("pay-with"):
+            return None
+        if "X" in action.get("cost", []):
             return None
         ways = announce.payments(self.game, action, action.get("cost", []))
         if not ways or not any(self._once(step["ability"]) for step in ways[0]["steps"]):
@@ -616,6 +627,20 @@ class CopyCommander(Leads):
         if self.decision.kind == "mana":  # which mana to make, and not what something costs
             return data.get("mana") == self.wanted
         return super()._mana(data)
+
+    def _x(self, data):
+        """No more than it can pay for without mana that can only be made once."""
+        cost = [str(data["x"]) if s == "X" else s for s in self.doing.get("cost", [])]
+        return (self._lasting({**self.doing, "cost": cost, "plays": []}) is not None or data["x"] == 0, super()._x(data)) if self.doing else super()._x(data)
+
+    def _offer(self, data):
+        """It doesn't pay for anything with mana that can only be made once."""
+        price = re.match(r"Pay ((?:\{[^}]+\})+)", self.decision.options[0].label)
+        if price and self.decision.options[0].data.get("accept"):
+            cost = re.findall(r"\{([^}]+)\}", price[1])
+            if not self._spares({"action": "offer", "object": None, "cost": cost}):
+                return not data["accept"]
+        return super()._offer(data)
 
     def _payment(self, data):
         return -data.get("life", 0)
@@ -707,7 +732,7 @@ class CopyCommander(Leads):
     def _copies(self, text):
         """Whether these words could copy its commander now."""
         found = roles.COPIES.search(text)
-        return bool(found) and any((not found[1] or obj.mana_value <= int(found[1]))
+        return bool(found) and self._library() >= THIN and any((not found[1] or obj.mana_value <= int(found[1]))
                                    and not ("target" in found[0] and "shroud" in self.game.look(obj)["keywords"]) for obj in self._prizes())
 
     def _copiers(self):
@@ -791,12 +816,18 @@ class CopyCommander(Leads):
             if top.controller == self.player:
                 able = self._worth_doubling(self._does(data), top) and not (data.get("pay-with") and self._costs_its_commander(data))
                 return (5.5, not data.get("pay-with")) if able else NEVER
+        if data["action"] in ("cast", "activate") and not self._is_the_plan(data) and (not self._spares(data) or self._decks_itself(self._does(data))):
+            return NEVER
         return super()._priority(data)
 
-    def _main(self, data):
-        if data["action"] in ("cast", "activate") and not self._is_the_plan(data) and not self._spares(data):
-            return NEVER
-        return super()._main(data)
+    def _decks_itself(self, text):
+        """Whether these words would draw so much that it soon has no library."""
+        if not re.search(r"(?<!opponent )(?<!player )\bdraws? ", text):
+            return False
+        many = roles.cards_drawn(text)
+        if re.search(r"draws? cards equal to", text):
+            many = max((max(seen["power"], seen["toughness"]) for _, seen in self._creatures(self.player)), default=0)
+        return self._library() - many < THIN
 
     def _is_the_plan(self, data):
         """Whether this casts its commander, makes mana for that, or copies it. Only that is worth mana that can be made once."""
@@ -830,6 +861,8 @@ class CopyCommander(Leads):
             if data.get("paid") == "blitz" and not self._pays_after(data, text):
                 return 0
             return order["copies"] if self._copies(text) else 0
+        if roles.HAND_MANA.search(text) and not self._turned():
+            return 0  # its mana is worth more than the creature
         if roles.BRINGS.search(text):
             away = [boss.id for boss in self._home() if boss.zone == "command"]
             return None if self._turned() else order["brings"] if away and self._way()[1] not in away else 0
@@ -875,7 +908,7 @@ class CopyCommander(Leads):
 
     def _at_the_end(self, data):
         """Nothing that its plan needs on its own turn."""
-        return NEVER if self._plan_score(data) is not None or not self._spares(data) else super()._at_the_end(data)
+        return NEVER if self._plan_score(data) is not None else super()._at_the_end(data)
 
     def _in_combat(self, data):
         return -1 if data["action"] == "cast" and self._plan_score(data) is not None else super()._in_combat(data)
@@ -902,7 +935,7 @@ class CopyCommander(Leads):
             return True
         if any(self._life() - int(n) <= SPARE_LIFE for n in re.findall(r"you lose (\d+) life", now)):
             return True
-        if "draw" in found and "you may draw" not in now and self._library() <= roles.cards_drawn(now) + 5:
+        if "you may draw" not in now and self._decks_itself(now):
             return True
         if "wipe" in roles._roles(now, ("Sorcery",)):
             mine, lost = self._wiped(now)

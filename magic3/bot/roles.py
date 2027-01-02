@@ -41,6 +41,7 @@ DOUBLES = re.compile(r"copy target ((?:[^.]* )?(?:spell|ability)[^.]*)")
 BRINGS = re.compile(r"put (?:a|your) commander [^.]*from the command zone onto the battlefield")
 ENTERS = re.compile(r"when(?:ever)? [^,.\n]*\benters\b")
 CHEAPER = re.compile(r"(?:^|\n)(?:each )?([\w, ]*?)\bspells? you cast(?: that's ([\w, ]+?))? costs? \{(\d+)\} less to cast")
+HAND_MANA = re.compile(r"exile [^:\n]* from your hand: add")
 COLORS = {"white": "W", "blue": "U", "black": "B", "red": "R", "green": "G"}
 
 
@@ -231,8 +232,7 @@ def toward(face, boss):
         return max(max(map(len, adds)) - value, 0)
     found = [discount(text, boss), max(map(len, extra_mana(text)), default=0)]
     for cost, adds, once, _ in mana_abilities(text):
-        in_hand = "exile this card from your hand" in text or re.search(r"exile [^:\n]* from your hand: add", text)
-        found.append(max(map(len, adds)) - len(cost) - (value if once and not in_hand else 0))
+        found.append(max(map(len, adds)) - len(cost) - (value if once and not HAND_MANA.search(text) else 0))
     for line in re.split(r"\n|•", text):
         fetched = re.search(r"search your library for ([^.]*?(?:land|forest|plains|island|swamp|mountain)[^.]*)", line)
         if fetched and "onto the battlefield" in line and not re.match(r"(?:[\w' ]+ — )?whenever", line):
