@@ -17,6 +17,7 @@ LONG = []  # patterns for instructions that take several sentences
 N = rf"(?:{NUMBER}|X)"
 WHO = (r"(?:you|defending player|target (?:player|opponent)|each (?:player|opponent|other player)|that player|they|its controller|its owner|"
        r"(?:enchanted|equipped) creature's controller|that (?:creature|permanent|spell|artifact|land)'s (?:controller|owner)|that spell or ability's controller)")
+COLOR = "white|blue|black|red|green"
 LANDS = {"Plains", "Island", "Swamp", "Mountain", "Forest"}
 
 
@@ -145,9 +146,9 @@ def quantity(ability, text):
     """What follows "equal to" or "where X is": "the number of creatures you control", "its power"."""
     if match := re.fullmatch(r"twice (.+)", text, re.I):
         return quantity(ability, match[1]).times(2)
-    if match := re.fullmatch(r"(\d+) plus (.+)", text, re.I):
+    if match := re.fullmatch(rf"({NUMBER}) plus (.+)", text, re.I):
         base = quantity(ability, match[2])
-        return Amount(f"(+ {match[1]} {base.expr})", base.lhs, base.reads)
+        return Amount(f"(+ {number(match[1])} {base.expr})", base.lhs, base.reads)
     if (match := re.fullmatch(r"(.+) you controlled as you cast ~", text, re.I)) and ability.spell:
         value, name = quantity(ability, f"{match[1]} you control"), ability.new_name()
         ability.out.append(rule(name, [f"(happened (action cast) (card {ability.card}) (object ?spell) (player ?c))", *value.lhs],
@@ -250,6 +251,12 @@ def how_many(ability, text):
         return Amount(f"(length$ (find-all-facts ((?f note)) (and (eq ?f:name {name}) (eq (nth$ 1 ?f:data) {player.var}))))", player.lhs, True)
     if re.fullmatch(r"opponents? you(?:'ve)? attacked this turn", text, re.I):
         return Amount("(length$ (find-all-facts ((?f note)) (and (eq ?f:name attacked-player) (eq (nth$ 1 ?f:data) ?c))))", [], True)
+    if match := re.fullmatch(r"(.+) (target (?:player|opponent)) controls", text, re.I):
+        player, things = who(ability, match[2]), read_things(match[1])
+        if things.kind != "permanent":
+            raise Unread(text)
+        things.add(f"(eq {{controller}} {player.var})")
+        return Amount(things.count(), player.lhs, True)
     if match := re.fullmatch(r"(.+) they control", text, re.I):
         player, things = who(ability, "they"), read_things(match[1])
         if things.kind != "permanent":
@@ -498,7 +505,7 @@ def _flash_for_now(ability, match):
     ability.write([], ["(assert (note (name may-flash) (data ?c) (duration turn)))"])
 
 
-@effect(r"choose ((?:up to \w+ )?(?:other |another )?target .+)")
+@effect(r"choose ((?:up to \w+ |any number of )?(?:other |another )?target .+)")
 def _choose_target(ability, match):
     if match[1].lower() in ("target player", "target opponent"):
         who(ability, match[1])
@@ -533,6 +540,16 @@ def _one_from_each(ability, match):
     if match[1].lower() not in ("destroy", "exile", "tap", "goad"):
         raise Unread(match[0])
     _must_read(ability, f"{match[1]} them")
+
+
+@effect(r"(destroy|exile|tap|untap) (target [^,]+(?:, target [^,]+)*),? and (target [^,]+)")
+def _each_target(ability, match):
+    """ "Destroy target artifact, target creature, and target land": each is a target of its own, and it all happens at once."""
+    line, leaves = {"exile": ("(action move) (object {}) (to exile)", True), "destroy": ("(action destroy) (object {})", True)}.get(
+        match[1].lower(), (f"(action {match[1].lower()}) (object {{}})", False))
+    for text in [*match[2].split(", "), match[3]]:
+        act(ability, on_battlefield(what(ability, text)), line, leaves=leaves)
+    ability.it = ability.exiled = None
 
 
 @effect(r"(destroy|tap|untap|sacrifice|goad|regenerate) (.+)")
@@ -758,6 +775,52 @@ def _counter(ability, match):
     act(ability, ref, "(action counter) (object {})", leaves=True)
 
 
+@effect(r"(target .*spell) can't be countered(?: this turn)?")
+def _cant_be_countered(ability, match):
+    ref = what(ability, match[1])
+    if ref.kind != "stack-item":
+        raise Unread(match[0])
+    ability.write(ref.lhs, [f"(assert (note (name cant-be-countered) (data {ref.var}) (duration turn)))"])
+
+
+SPELL_COLORS = rf"((?:{COLOR})(?: or (?:{COLOR}))*) spells"
+
+
+@effect(rf"spells you control can't be countered(?: by {SPELL_COLORS})? this turn")
+def _spells_cant_be_countered(ability, match):
+    if match[1]:
+        ability.write([], [f"(assert (note (name spells-cant-be-countered-by) (data ?c {_letters(match[1])}) (duration turn)))"])
+    else:
+        ability.write([], ["(assert (note (name spells-cant-be-countered) (data ?c) (duration turn)))"])
+
+
+@effect(r"(.+ )?spells you cast this turn can't be countered")
+def _later_spells_cant_be_countered(ability, match):
+    """Those cast from now on. Their colors and types are looked at as they are cast."""
+    name = ability.new_name()
+    ability.out.append(rule(name, [f"(note (name {name}) (player ?c))", "(happened (action cast) (player ?c) (object ?e))",
+                                   *read_things(f"{match[1] or ''}spell").pattern("e")],
+                            ["(assert (note (name cant-be-countered) (data ?e) (duration turn)))"]))
+    ability.write([], [f"(assert (note (name {name}) (player ?c) (duration turn)))"])
+
+
+@effect(rf"(.+) can't be the targets? of {SPELL_COLORS} this turn")
+def _untargetable_by_color(ability, match):
+    """It changes the rules for these permanents, so it is also for those that arrive later (rule 611.2c)."""
+    things, name = read_things(match[1]), ability.new_name()
+    if things.kind != "permanent" or "?self" in " ".join(things.tests):
+        raise Unread(match[0])
+    ability.out.append(rule(name, [f"(note (name {name}) (player ?c) (data $?colors))",
+                                   "(picking (id ?id) (targeted TRUE) (ability spell) (colors $?its&:(any-of ?colors ?its)))",
+                                   "?pick <- (may-pick (for ?id) (object ?q))", *things.pattern("q")], ["(retract ?pick)"]))
+    ability.write([], [f"(assert (note (name {name}) (player ?c) (data {_letters(match[2])}) (duration turn)))"])
+
+
+def _letters(text):
+    """ "blue or black" as U B."""
+    return " ".join(COLORS[color.lower()] for color in re.findall(COLOR, text, re.I))
+
+
 @effect(rf"put ({N}|that many) ({COUNTER}) counters? on (.+?)((?: for each| equal to) .+)?(?:, where X is (.+))?")
 def _put_counters(ability, match):
     many = _worth(ability, match[1], None, match[5])
@@ -930,6 +993,19 @@ def _put_down(ability, player, many, how):
     ability.it = _put_there("library", many is not None and many.lower() != "one")
 
 
+@effect(r"put a commander you own from the command zone onto the battlefield")
+def _put_commander(ability, match):
+    name = ability.new_name()
+    ability.todo([], f'(action choose) (player ?c) (from command) (count 1) (least 1) (ability {name}) (reason "Put which commander onto the battlefield?")')
+    ability.branch(name, lambda: ability.todo(["(chosen (object ?chosen))"], "(action move) (object ?chosen) (to battlefield) (controller ?c)"))
+    ability.it = _put_there("command")
+
+
+@effect(r"return (it|them) to the command zone")
+def _to_command_zone(ability, match):
+    act(ability, on_battlefield(what(ability, match[1])), "(action move) (object {}) (to command)", leaves=True)
+
+
 def _put_there(zone, plural=False):
     return Ref("?there", [f"(did (action enter-battlefield) (from {zone}) (object ?there))"], plural=plural)
 
@@ -983,8 +1059,8 @@ def _also_becomes(ability, match):
 SPAN = {"until end of turn": "(duration turn)", "this turn": "(duration turn)",
         "until your next turn": "(duration next-turn) (player ?c)"}
 SIZE = r"([+-](?:\d+|X))/([+-](?:\d+|X))"
-COLOR = "white|blue|black|red|green"
-GIVEN = rf"(?:{KEYWORD}|ward \{{\d+\}}|ward-[\w-]+|has-[\w-]+|(?:firebending|toxic) \d+|protection from (?:each color|(?:{COLOR})(?:,? and from (?:{COLOR}))*))"
+FROM = rf"(?:each color|(?:{COLOR})(?:,? and from (?:{COLOR}))*)"
+GIVEN = rf"(?:hexproof from {FROM}|{KEYWORD}|ward \{{\d+\}}|ward-[\w-]+|has-[\w-]+|(?:firebending|toxic) \d+|protection from {FROM})"
 KEYWORDS_LIST = rf"{GIVEN}(?:(?:, and |, | and ){GIVEN})*"
 
 
@@ -992,8 +1068,8 @@ def keyword_words(text):
     """ "flying, ward {2}, and protection from red" as rules write them: flying, ward-2, protection-from-R."""
     words = []
     for given in re.findall(GIVEN, text, re.I):
-        if given.lower().startswith("protection"):
-            words += [f"protection-from-{COLORS[c.lower()]}" for c in (COLORS if "each color" in given else re.findall(COLOR, given, re.I))]
+        if " from " in given:
+            words += [f"{given.split()[0].lower()}-from-{COLORS[c.lower()]}" for c in (COLORS if "each color" in given else re.findall(COLOR, given, re.I))]
         else:
             words.append(re.sub(r"[ {}]+", "-", given.lower()).strip("-"))
     return words
@@ -1089,6 +1165,14 @@ def _pump_all(ability, subject, power, toughness, words, span, x, each, more="")
 def _gain(ability, match):
     ref = on_battlefield(several(ability, match[1]))
     _for_a_while(ability, ref, f"layer 6 add-keywords {' '.join(keyword_words(match[2]))}", match[3])
+
+
+@effect(rf"you and (.+?) gain (hexproof(?: from {FROM})?) until end of turn")
+def _all_gain_hexproof(ability, match):
+    """Rules 702.11c and d."""
+    _must_read(ability, f"{match[1]} gain {match[2]} until end of turn")
+    colors = " ".join(word[-1] for word in keyword_words(match[2]) if "-" in word)
+    ability.write([], [f"(assert (note (name player-hexproof{'-from' * bool(colors)}) (data ?c{f' {colors}' if colors else ''}) (duration turn)))"])
 
 
 @effect(r"(.+?) gains? protection from (each color|white|blue|black|red|green) (until end of turn)")
@@ -1803,12 +1887,12 @@ def _add_mana(ability, match):
         ability.todo([], f"(action add-mana) (player ?c) (mana {' '.join(mana)})")
 
 
-@effect(r"add ((?:\{[WUBRGC]\}(?:, or |, | or )?){2,}) for each (.+)")
+@effect(r"add ((?:\{[WUBRGC]\}(?:, or |, | or )?){2,})(?: for each (.+))?")
 def _add_mana_of(ability, match):
     mana = re.findall(r"\{(\w)\}", match[1])
     if len(re.split(r", or |, | or ", match[1])) != len(mana):
         raise Unread(match[0])
-    times = how_many(ability, match[2])
+    times = how_many(ability, match[2]) if match[2] else Amount("1")
     ability.todo(times.lhs, f"(action add-mana-of) (player ?c) (mana {' '.join(mana)}) (count {times.expr})", reads=times.reads)
 
 
@@ -1823,6 +1907,13 @@ def _add_lasting_mana(ability, match):
     first = len(ability.out)
     _must_read(ability, match[1])
     ability.out[first:] = [re.sub(r"\(action add-mana(-of)?\)", r"\g<0> (duration turn)", text) for text in ability.out[first:]]
+
+
+@effect(r"add X mana of any one color, where X is (.+)")
+def _add_much_of_any(ability, match):
+    value, name = quantity(ability, match[1]), ability.new_name()
+    ability.write([], [f"(assert (todo (action choose-color) (player ?c) (ability {name})))"])
+    ability.branch(name, lambda: ability.todo(["(resolving (color ?color))", *value.lhs], f"(action add-mana) (player ?c) (mana (mana-list ?color {value.expr}))"))
 
 
 @effect(r"add (one|two|three|four|five) mana of any (?:one )?color")
@@ -1889,6 +1980,14 @@ def _search_either_place(ability, match):
     wanted = _library_card((match[1] or "") + (match[2] or ""), ability)
     ability.todo([], f"(action search) (player ?c){_reveals(match[0])} (count 1) (from either) {wanted} (to {'hand' if 'hand' in match[3] else 'battlefield'})"
                  + (" (tapped TRUE)" if match[4] else ""))
+
+
+@long_effect(rf"search your library for ({NUMBER}) (.+?) cards and reveal them\. If you reveal \1 cards with different names, choose one of them at random and "
+             r"put that card into your hand\. Shuffle the rest into your library")
+def _search_for_unalike(ability, match):
+    many = number(match[1])
+    ability.todo([], f"(action search) (player ?c) (count {many}) {_library_card(match[2])} (reveals taken) (to hand) (unalike {many})")
+    ability.it = None
 
 
 @long_effect(r"the owner of (target .+?) shuffles it into their library, then reveals the top card of their library\. "
@@ -2363,17 +2462,28 @@ def _become_copy(ability, match):
                  + (f" (duration {'turn' if 'end' in span else 'next-turn'}) (player ?c)" if span else ""), reads=ref.group)
 
 
-@effect(rf"(?:({WHO}) )?creates? (a|two|three) (tapped )?(and attacking )?tokens? that(?:'s| are) (?:a )?cop(?:y|ies) of (.+?)(?:,? except (.+))?")
+@effect(rf"(?:({WHO}) )?creates? ({N}|that many) (tapped )?(and attacking )?tokens? that(?:'s| are) (?:a )?cop(?:y|ies) of (.+?)(?:,? except (.+?))?"
+        r"(?:, where X is (.+))?")
 def _copy_token(ability, match):
-    player, many, tapped, attacking, of, but = match.groups()
+    player, many, tapped, attacking, of, but, x = match.groups()
+    value = _worth(ability, many, None, x)
     ref = what(ability, of)
     if ref.kind not in ("permanent", "zone-card") or ref.plural and not ref.group or ref.var in ability.removed and ref.kind != "permanent":
         raise Unread(match[0])  # a permanent that has left is copied as it last was (rule 608.2h)
     maker = who(ability, player or "you")
-    ability.todo([*ref.lhs, *maker.lhs], f"(action create-token) (player {maker.var}) (count {number(many)}) (copy {ref.var}){exceptions(but)}"
-                 + (" (tapped TRUE)" if tapped else "") + (" (attacking TRUE)" if attacking else ""), reads=ref.group)
+    ability.todo([*ref.lhs, *maker.lhs, *value.lhs], f"(action create-token) (player {maker.var}) (count {value.expr}) (copy {ref.var}){exceptions(but)}"
+                 + (" (tapped TRUE)" if tapped else "") + (" (attacking TRUE)" if attacking else ""), reads=ref.group or value.reads)
     ability.made += 1
     ability.it = _new_tokens(many != "a" or ref.group) if ability.made == 1 else None
+
+
+@effect(r"for each of (?:them|those (?:creatures|permanents)), (create .+)")
+def _token_for_each(ability, match):
+    """Each of these in turn is "that creature"."""
+    ref = on_battlefield(what(ability, "them"))
+    ability.it = replace(ref, plural=False)
+    _must_read(ability, match[1])
+    ability.it = ability.it and replace(ability.it, plural=True)
 
 
 def _new_tokens(plural):
@@ -2501,6 +2611,42 @@ def _cast_from_graveyard(ability, match):
 @effect(r"you have no maximum hand size for the rest of the game")
 def _no_maximum_hand_size(ability, match):
     ability.write([], ["(assert (note (name no-maximum-hand-size) (player ?c)))"])
+
+
+@long_effect(r"exile the top card of your library\. You may cast (?:that card|it)\. If you don't, ([^.]+)")
+def _cast_top_or_else(ability, match):
+    """It is cast now, for its cost (rule 608.2g). If it can't be, or there is no card, that is not casting it."""
+    name, otherwise = ability.new_name(), ability.new_name()
+    ability.todo([], f"(action exile-top) (player ?c) (count 1) (ability {name})")
+
+    def cast(ability=ability):
+        ability.todo(["(chosen (object ?chosen))"], f"(action cast) (object ?chosen) (player ?c) (pays TRUE) (otherwise {otherwise})")
+        ability.write(["(not (chosen))"], [f"(assert (todo (action then) (ability {otherwise})))"])
+    ability.it = None
+    ability.branch(name, cast)
+    ability.branch(otherwise, lambda: _must_read(ability, match[1]))
+    ability.it = None
+
+
+@effect(r"you get an emblem with (emblem-[\w-]+)")
+def _get_emblem(ability, match):
+    """CardReader has written the emblem's rules. It is a note that never ends, and its timestamp tells it from others like it."""
+    ability.write([], [f"(assert (note (name {match[1]}) (player ?c) (timestamp ?t)))"])
+
+
+def emblem(reader, text):
+    """Writes the rules of an emblem with this triggered ability, and returns the name of its note (rule 114.4)."""
+    match = re.fullmatch(r"(?:Whenever|When|At) (.+?), (.+?)\.?", text.replace("this emblem", "~").replace("This emblem", "~"))
+    if not match or "~" in match[1]:
+        raise Unread(text)
+    name = f"emblem-{reader.name()}"
+    found = type(reader).event(_Lasting(f"(note (name {name}) (player ?c) (timestamp ?made))"), match[1])
+    then = Ability(reader.key, name, reader.out, reader.facts, event=found.event)
+    read_effects(then, match[2])
+    remembered = (f" (about {found.event[then.about][0]})" if then.about else "") + (f" (much {found.event['amount'][0]})" if then.much else "")
+    reader.out.append(rule(f"{name}-trigger", found.lhs, [
+        f"(assert (trigger-pending (ability {name}) (controller ?c) (event ?event){remembered} (which ?made)))"]))
+    return name
 
 
 @effect(EXILE_TOP)
@@ -2821,6 +2967,14 @@ def _pay_with_objects(ability, match):
     ability.sacrifices = kept
 
 
+@effect(r"([^.]+?) if (.+)")
+def _trailing_if(ability, match):
+    """The condition is checked first all the same, so it can't be about what the instruction mentions."""
+    if re.search(r"\b(?:it|its|that|they|them|those|able|instead)\b", match[2], re.I) or re.match(r"if |you may ", match[1], re.I):
+        raise Unread(match[0])
+    _must_read(ability, f"if {match[2]}, {match[1]}")
+
+
 @effect(r"if (.+?), (.+?)")
 def _if(ability, match):
     lhs = condition(ability, match[1])
@@ -2850,6 +3004,14 @@ MAX_SPEED = "(player (id ?c) (speed 4))"  # rule 702.178a
 COUNTED = {"or more": ">=", "or fewer": "<=", "or less": "<="}
 
 
+SAME_NAME = r"it doesn't have the same name as another creature you control or a creature card in your graveyard"
+
+
+def mana_not_added(name):
+    """What is true until the ability with this name has added mana this turn."""
+    return f"(not (note (name added-mana) (source ?self) (data {name})))"
+
+
 def condition(ability, text, lasting=False):
     """Patterns that match while this is true. A lasting one must be patterns CLIPS can keep watching, not a query."""
     try:
@@ -2875,6 +3037,11 @@ def _condition(ability, text, lasting):
     for pattern, (event, player) in HISTORY.items():
         if re.fullmatch(pattern, text, re.I):
             return _happened(event, player)
+    if (match := re.fullmatch(r"(you've|an opponent has) cast an? (.+ spell) this turn", text, re.I)) and ability is not None and match[2].lower() != "another spell":
+        name = ability.new_name()
+        ability.out.append(rule(name, ["(happened (action cast) (player ?p) (object ?e))", *read_things(match[2]).pattern("e")],
+                                [f"(assert (note (name {name}) (data ?p) (duration turn)))"]))
+        return [f"(exists (note (name {name}) (data {'' if match[1].lower()[0] == 'y' else '~'}?c)))"]
     if match := re.fullmatch(r"an? (\w+) entered the battlefield under your control this turn", text, re.I):
         if match[1].lower() in CARD_TYPES:
             return _happened(f"entered-{CARD_TYPES[match[1].lower()]}")
@@ -2896,6 +3063,14 @@ def _condition(ability, text, lasting):
     if re.fullmatch(r"(?:that creature|it) dies this way", text, re.I) and ability is not None:
         ability.waiting = True
         return [f"(exists (did (action move) (was {on_battlefield(pronoun(ability)).var}) (from battlefield) (to graveyard)))"]
+    if re.fullmatch(SAME_NAME, text, re.I) and ability is not None:
+        ref = on_battlefield(pronoun(ability))
+        if ref.plural:
+            raise Unread(text)
+        return [*ref.lhs, f"(test (not (shares-its-name {ref.var} ?c)))"]
+    if re.fullmatch(r"you haven't added mana with this ability this turn", text, re.I) and ability is not None:
+        ability.notes_mana = ability.name
+        return [mana_not_added(ability.name)]
     if match := re.fullmatch(r"(?:~|it) (is|isn't) (monstrous|renowned)", text, re.I):
         found = f"(exists (note (name become) (data ?self {match[2].lower()})))"
         return [found if match[1] == "is" else f"(not {found})"]

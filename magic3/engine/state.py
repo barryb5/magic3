@@ -22,7 +22,8 @@ def _once(keywords):
 
 @functools.lru_cache(4096)
 def _as_rules_write(keywords):
-    return tuple(k.lower().replace(" ", "-") for k in _once(keywords))
+    found = tuple(k.lower().replace(" ", "-") for k in _once(keywords))
+    return tuple(k for k in found if k != "hexproof") if "hexproof-from" in found else found  # the data names both for the second
 
 
 def face_keywords(data, face):

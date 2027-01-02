@@ -127,6 +127,16 @@ def copy_data(obj, changes, own=None):
     return {**obj.data, "layout": "token", "keywords": keywords, "faces": [face], "prepares": prepare_spell(obj.data)}
 
 
+def token_data(obj, changes):
+    """The card data of a token that is a copy of this, and which face is up. One of something double-faced has both faces, with these
+    changes to each (rule 707.8a)."""
+    data = obj.card.data
+    if obj.copies or obj.down or data["layout"] not in ("transform", "modal_dfc"):
+        return copy_data(obj, changes), 0
+    given = [*data.get("given", []), *(changes.get("keywords") or [])]
+    return {**data, "faces": [_changed(face, changes) for face in data["faces"]], "given": given}, obj.face
+
+
 def _changed(face, changes):
     face = deepcopy(face)
     without, replaced = changes.get("without") or [], changes.get("set") or []
@@ -155,7 +165,7 @@ def _card_picture(obj, turn, subtypes):
     if obj.face_down:
         return {"id": obj.id, "zone": obj.zone, "owner": obj.card.owner}
     face = obj.printed
-    return {"id": obj.id, "zone": obj.zone, "card": obj.key, "owner": obj.card.owner, "types": face["types"],
+    return {"id": obj.id, "zone": obj.zone, "card": obj.key, "name": face["name"], "owner": obj.card.owner, "types": face["types"],
             "subtypes": subtypes, "supertypes": face["supertypes"], "mana-value": obj.mana_value,
             "counters": dict(obj.counters), "suspended": obj.suspended, "discarded": obj.discarded == turn}
 
@@ -459,7 +469,7 @@ class Game:
         while True:
             # A source of damage that has gone is seen as it last was (rule 113.7a).
             self.departed.update({id: self.state.last_known[id] for line in self.board.facts("todo") if line["action"] == "damage"
-                                  and (id := line["source"]) in self.state.last_known and id not in self.state.objects})
+                                  and (id := line.get("source")) in self.state.last_known and id not in self.state.objects})
             self.nap(drawn and not self.departed and not any(map(_is_pictured, self.board.facts("todo"))))
             drawn = False  # a line may be about to change
             waiting = [(line, found) for line in self.board.facts("todo") if (found := self._proposals(line))]
@@ -588,8 +598,16 @@ class Game:
             if obj.bestowed:
                 return {**obj.card.data, "faces": [obj.printed]}
             return obj.card.data if side == 0 else {**obj.card.data, "faces": obj.card.data["faces"][side:]}
-        changes, = self.rules.stated("enters-as-copy", card_key(obj.card.data["faces"][side]["name"]))
-        return copy_data(original, changes, own=obj.card.data["faces"][side])
+        return copy_data(original, self._as_copy(obj, line), own=obj.card.data["faces"][side])
+
+    def _as_copy(self, obj, line):
+        """What its "enter as a copy" says."""
+        changes, = self.rules.stated("enters-as-copy", card_key(obj.card.data["faces"][self.side(obj, line)]["name"]))
+        return changes
+
+    def copies_for(self, obj, line):
+        """How long this will be a copy of what this line has it enter as, or None for good."""
+        return self._as_copy(obj, line).get("duration")
 
     def _choose_proposal(self, line, proposals):
         may_decline = all(p["optional"] for p in proposals)
@@ -1074,6 +1092,9 @@ class Game:
         obj = state.objects[state.zone("stack")[-1]]
         targets = obj.choices.get("targets", [])
         if targets:
+            source = obj.ability and obj.ability.get("source")
+            if source not in state.objects and source in state.last_known:  # what it can target may depend on it (rule 608.2h)
+                self.departed = {source: state.last_known[source]}
             legal = announce.legal_targets(self, obj)
             if not legal and obj.bestowed:  # it goes on as a creature spell (rules 608.3b and 702.103e)
                 obj.bestowed, targets = False, []
@@ -1155,9 +1176,9 @@ class Game:
         self.state.priority = player
         return sorted(self.find_actions(player), key=lambda a: a["action"] != "mana")
 
-    def find_actions(self, player, free=None, face=None, land=False):
+    def find_actions(self, player, free=None, face=None, land=False, paying=False):
         """What a player may do now. `free` lists cards to offer instead of the usual ones, as spells that cost no
-        mana and ignore timing, `face` picks a side of them, and with `land` they may be played as lands too. Afterwards self.sources holds the mana abilities they could use."""
+        mana and ignore timing, `face` picks a side of them, and with `land` they may be played as lands too. `paying` if they do cost it. Afterwards self.sources holds the mana abilities they could use."""
         state, board = self.state, self.board
         self.offered = basis = None
         if free is None:
@@ -1215,7 +1236,7 @@ class Game:
                 self._offer_from_graveyard(state.objects[id], player, timely)
         else:
             for obj in free:
-                self._offer_card(obj, player, True, land and player == state.active and has_land_play, free=True, face=face)  # rule 305.3
+                self._offer_card(obj, player, True, land and player == state.active and has_land_play, free=not paying, face=face)  # rule 305.3
         self.nap(drawn=True)  # offering only posts actions
         board.erase(choosing)
         found = [dict(a.fields) for a in board.facts("action")
@@ -1431,6 +1452,8 @@ class Game:
             return
         if player == self.state.active and self.rules.stated("foretell", obj.key):
             self.board.post("action", action="foretell", player=player, object=obj.id, card=obj.key, cost=["2"])
+        for ability in self.rules.stated("hand-mana", obj.key):
+            self.board.post("action", action="mana", player=player, object=obj.id, card=obj.key, exile=True, adds=[list(mana) for mana in ability["adds"]])
         for ability in self.rules.stated("hand-ability", obj.key):
             self.board.post("action", action="activate", player=player, object=obj.id, card=obj.key,
                             ability=ability["does"], cost=ability.get("cost", []), discard=True,
@@ -1482,7 +1505,7 @@ class Game:
             cost += " with " + " and ".join(action["pay-with"])
         if "loyalty" in action:
             cost = "[-X]" if action["loyalty"] == "-X" else f"[{action['loyalty']:+d}]"
-        return {"turn-face-up": f"Turn {name} face up {cost}", "foretell": f"Foretell {name} {cost}", "unlock": f"Unlock {name} {cost}", "mana": f"Tap {name} for {mana}" + f", paying {cost}" * bool(cost),
+        return {"turn-face-up": f"Turn {name} face up {cost}", "foretell": f"Foretell {name} {cost}", "unlock": f"Unlock {name} {cost}", "mana": f"{'Exile' if action.get('exile') else 'Tap'} {name} for {mana}" + f", paying {cost}" * bool(cost),
                 "play-land": f"Play {name}", "cast": f"Cast {name}{how} {cost}",
                 "activate": f"Activate {name} {cost}" + " to unattach it" * (action.get("ability") == "unattach")}[action["action"]]
 
@@ -1664,6 +1687,8 @@ class Game:
             yield from self.carry_out([{"action": "tap", "object": ability["object"]}], drawn)
         if ability.get("sacrifice"):
             yield from self.carry_out([{"action": "sacrifice", "object": ability["object"]}])
+        if ability.get("exile"):
+            yield from self.carry_out([{"action": "move", "object": ability["object"], "to": "exile"}])
         if ability.get("exert"):
             self._exert(ability)
         made, more = _made(ability, mana)
@@ -1673,7 +1698,7 @@ class Game:
                                     "source": ability["object"], **({"rider": ability["rider"]} if "rider" in ability else {})},
                                    *({"action": "add-mana", "player": ability["player"], "mana": extra, "source": source}
                                      for source, extra in more)],
-                                  drawn=bool(ability.get("tap") or ability.get("sacrifice") or ability.get("exert")))  # the last of these drew it
+                                  drawn=any(map(ability.get, ("tap", "sacrifice", "exile", "exert"))))  # the last of these drew it
         if ability.get("ability"):  # it also does something else, such as deal damage
             yield from self.follow_rules({"ability": ability["ability"], "source": ability["object"],
                                           "controller": ability["player"]})
