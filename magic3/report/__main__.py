@@ -15,12 +15,18 @@ def percent(share):
     return f"{share:.1%}".rjust(6)
 
 
+def cell(value, form):
+    """A dash if there is no figure, as no game got that far."""
+    return "-".rjust(len(form.format(0))) if value is None else form.format(value)
+
+
 def row(title, values, form):
-    return f"{title:<24}" + "".join(form.format(value) for value in values)
+    return f"{title:<24}" + "".join(cell(value, form) for value in values)
 
 
 def typical_turn(cast):
     """The median turn, given how many were cast on each, or None if there were hardly any."""
+    cast = [number or 0 for number in cast]  # None is a turn that no game finished
     if sum(cast) < 0.01:
         return None
     seen = 0
@@ -28,6 +34,25 @@ def typical_turn(cast):
         seen += number
         if number and seen >= sum(cast) / 2:
             return turn
+
+
+def early_ends(s, turns, bots):
+    """What there is to say about games that ended before the end of the last turn."""
+    ended = Counter()
+    for (how, _), number in s["ended"].items():
+        ended[how] += number
+    yield f"\nEnded before the end of turn {turns}: {ended.total():,} of {s['games']:,} games"
+    yield from (f"  {number:>5,}  {how}: {reason}" for (how, reason), number in s["ended"].items())
+    if bots:
+        counts = ", ".join(f"{ended[how]:,} {how}" for how in ("won", "lost", "drawn"))
+        yield f"By the end of turn {turns}: {counts} and {s['games'] - ended.total():,} still going."
+        yield f"Win rate: {ended['won'] / s['games']:.1%} of all games played, with drawn games and those still going included."
+        yield "A draw is neither a win nor a loss."
+        yield "Figures for a turn leave out a drawn game that ended before or during that turn."
+        yield "They keep a game that was won or lost, and nothing more happens in it."
+    else:
+        yield "Figures for a turn leave out every game that ended before or during that turn."
+    yield "Opening hands and mulligans are from all games."
 
 
 def show(deck, s, turns, keep_lands, bots=False):
@@ -42,11 +67,17 @@ def show(deck, s, turns, keep_lands, bots=False):
     yield f"All four seats are played by {deck.get('playstyle', 'value')} bots, with this deck." if bots else "The other three seats only play lands."
     own = " A playstyle may be choosier." if bots else ""
     yield f"Hands kept: {keep_lands[0]} to {keep_lands[1]} lands, with something else that costs 3 or less in their colors.{own}"
+    if s["ended"]:
+        yield from early_ends(s, turns, bots)
     yield f"\nLands played by the end of turn {turns} (from hand)"
+    if not s["lands_played"]:
+        yield "   -"
     yield from (f"  {n:>2}  {percent(share)}  {'#' * round(share * 50)}" for n, share in s["lands_played"].items())
 
     yield "\n" + "By the end of turn".ljust(24) + "".join(f"{t:>8}" for t in range(1, turns + 1))
-    for title, values, form in [("Lands played", s["average_lands_played"], "{:8.2f}"),
+    fewer = min(s["games_by_turn"]) < s["games"]
+    for title, values, form in [*[("Games counted", s["games_by_turn"], "{:8,}")] * fewer,
+                                ("Lands played", s["average_lands_played"], "{:8.2f}"),
                                 ("Lands in play", s["average_lands_in_play"], "{:8.2f}"),
                                 ("At least a land a turn", s["hit_every_drop"], "{:8.1%}"),
                                 ("Commander cast", s["commander_by"], "{:8.1%}"),
@@ -62,7 +93,7 @@ def show(deck, s, turns, keep_lands, bots=False):
     yield "The last line is games where the unused mana could pay for an instant or flash card held in hand."
 
     order = [label for label in ["Commander", *(label for label, _ in counts.most_common())] if label != "Land"]
-    nothing = [0] * turns
+    nothing = [0 if number else None for number in s["games_by_turn"]]
     yield "\n" + row("Cards cast on each turn", range(1, turns + 1), "{:8}") + "   Typical turn"
     for label in order:
         cast = s["cast"].get(label, nothing)
@@ -82,9 +113,9 @@ def show(deck, s, turns, keep_lands, bots=False):
     yield "\nCategories in hand (average cards, and share of games with at least one)"
     yield f"{'':<14}{'In deck':>8}{'Opening hand kept':>21}{f'End of turn {turns}':>21}"
     for label, count in counts.most_common():
-        cells = [s["hands"][name].get(label, (0, 0)) for name in ("kept", "last")]
-        yield f"{label:<14}{count:>8}" + "".join(f"{average:>12.2f}{share:>9.1%}" for average, share in cells)
-    yield f"Average cards in hand at the end of turn {turns}: {s['last_hand_size']:.2f}"
+        cells = [s["hands"]["kept"].get(label, (0, 0)), s["hands"]["last"].get(label, nothing[-1:] * 2)]
+        yield f"{label:<14}{count:>8}" + "".join(cell(average, "{:12.2f}") + cell(share, "{:9.1%}") for average, share in cells)
+    yield f"Average cards in hand at the end of turn {turns}: " + cell(s["last_hand_size"], "{:.2f}").strip()
 
 
 def main(argv=None):
@@ -101,7 +132,7 @@ def main(argv=None):
     with open(args.deck, encoding="utf-8") as file:
         deck = json.load(file)
     results = play_many(deck, range(args.seed, args.seed + args.games), args.turns, args.workers, args.keep, args.bots)
-    print("\n".join(show(deck, summarize(results), args.turns, args.keep, args.bots)))
+    print("\n".join(show(deck, summarize(results, args.turns), args.turns, args.keep, args.bots)))
 
 
 if __name__ == "__main__":
