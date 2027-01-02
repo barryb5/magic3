@@ -493,6 +493,8 @@ COPIES_LEFT = 12  # cards in its library: with fewer it makes no copies, as each
 AWAY = re.compile(r"the owner of target |target [^.\n]*phases? out")  # bad for whoever controls it
 DRAWS = re.compile(r"whenever (?:you cast a creature spell|a(?:nother)? (?:nontoken )?creature you control enters)[^\n]*(?<!may )draw a card")
 WALKS = re.compile(r"(?:^|\n)\[?(?:\+\d+|0)\]?: add ([^.\n]*)")  # a loyalty ability that makes mana and costs no loyalty
+TAKES = 2  # about how many cards what its commander does as it enters takes from its library
+HITS = re.compile(r"whenever (?:a|another) creature you control deals combat damage to a player, draw a card")
 CASTING = re.compile(r"whenever (a player|an opponent) casts an? (\w+ )?spell([^\n]*?(?:that player|they lose|(?:that player|who) loses)[^\n]*)")  # hurts who does
 POISONS = re.compile(r"deals combat damage to a player, (?:they|that player) gets? that many poison counters")
 
@@ -742,7 +744,7 @@ class CopyCommander(Leads):
     def _copies(self, text):
         """Whether these words could copy its commander now."""
         found = roles.COPIES.search(text)
-        return bool(found) and self._library() >= COPIES_LEFT and any((not found[1] or obj.mana_value <= int(found[1]))
+        return bool(found) and self._left() >= COPIES_LEFT and any((not found[1] or obj.mana_value <= int(found[1]))
                                    and not ("target" in found[0] and "shroud" in self.game.look(obj)["keywords"]) for obj in self._prizes())
 
     def _copiers(self):
@@ -805,11 +807,20 @@ class CopyCommander(Leads):
         if obj.card:
             kinds = [kind.lower() for kind in obj.printed["types"]]
             return ("instant" in kinds or "sorcery" in kinds) and self._makes_a_copy(obj) and any(kind in found[1] for kind in kinds)
-        triggered, face = "event" in obj.ability, self._face()
-        if not ("triggered" if triggered else "activated") in found[1]:
+        if not ("triggered" if "event" in obj.ability else "activated") in found[1]:
             return False
-        enters = triggered and face and roles.ENTERS.search(clean(face["oracleText"])) and obj.ability["ability"].startswith(card_key(face["name"]) + "-")
-        return bool(enters) and self._library() >= COPIES_LEFT or self._makes_a_copy(obj)
+        return self._is_its_entering(obj) and self._left() >= COPIES_LEFT or self._makes_a_copy(obj)
+
+    def _is_its_entering(self, obj):
+        """Whether this ability on the stack is what its commander does as it enters."""
+        face = self._face()
+        return bool(obj.ability and "event" in obj.ability and face and roles.ENTERS.search(clean(face["oracleText"]))
+                    and obj.ability["ability"].startswith(card_key(face["name"]) + "-"))
+
+    def _left(self):
+        """About how many cards its library will have once those of its own on the stack have taken theirs."""
+        stack = [self.game.state.objects[id] for id in self.game.state.zone("stack")]
+        return self._library() - TAKES * sum(obj.controller == self.player and self._is_its_entering(obj) for obj in stack)
 
     def _to_double(self, text):
         state = self.game.state
@@ -838,9 +849,9 @@ class CopyCommander(Leads):
         if not re.search(r"(?<!opponent )(?<!player )\bdraws? ", text):
             return False
         many = roles.cards_drawn(text)
-        if re.search(r"draws? cards equal to", text):
+        if re.search(r"draws? cards equal to|combat damage to a player[^.]*, draw that many cards", text):
             many = max((max(seen["power"], seen["toughness"]) for _, seen in self._creatures(self.player)), default=0)
-        return self._library() - many < THIN
+        return self._left() - many < THIN
 
     def _costs_mana(self, text):
         """Whether all that it could sacrifice for this makes mana, which it needs for its commander first."""
@@ -856,7 +867,7 @@ class CopyCommander(Leads):
             return False
         engines = sum(bool(o.card and DRAWS.search(clean(o.printed["oracleText"]))) for o, _ in self._seen(self.player))
         waiting = sum("Creature" in o.printed["types"] for id in self.game.state.zone("stack") if (o := self.game.state.objects[id]).card and o.controller == self.player)
-        return bool(engines) and self._library() - engines * (waiting + 1) < THIN
+        return bool(engines) and self._left() - engines * (waiting + 1) < THIN
 
     def _is_the_plan(self, data):
         """Whether this casts its commander, makes mana for that, or copies it. Only that is worth mana that can be made once."""
@@ -1020,7 +1031,7 @@ class CopyCommander(Leads):
         again = self.decision.prompt.startswith("New target for ") and bool(stack) and self._makes_a_copy(self.game.state.objects[stack[-1]])
         if again or roles.COPIES.search(self.text):
             obj = self.game.state.objects.get(data.get("object"))
-            return (100 if self._library() >= COPIES_LEFT else -99) if data.get("object") in prizes else -50 - (self.worth(obj) / 100 if obj else 0)
+            return (100 if self._left() >= COPIES_LEFT else -99) if data.get("object") in prizes else -50 - (self.worth(obj) / 100 if obj else 0)
         obj = self.game.state.objects.get(data.get("object"))
         if obj and obj.zone == "battlefield" and AWAY.search(self.text) and obj.id not in self.saving:
             return self.worth(obj) * (-1 if self.game.look(obj)["controller"] == self.player else 1)
@@ -1115,7 +1126,17 @@ class CopyCommander(Leads):
                     plan.pop(boss.id)
                     if free:
                         plan[boss.id] = {"defender": max(free, key=lambda p: self._rank_target(self._through(boss, p), p))}
-        return plan
+        return self._leave_cards(plan)
+
+    def _leave_cards(self, plan):
+        """No more attackers than it has cards to draw, if it must draw one for each that hits, unless they win the game."""
+        draws, objects = sum(bool(o.card and HITS.search(clean(o.printed["oracleText"]))) for o, _ in self._seen(self.player)), self.game.state.objects
+        most = max(self._library() - 2, 0) // draws if draws else len(plan)
+        wins = len(self._opponents()) == 1 and any(boss.id in plan and self._finishes(boss, plan[boss.id]["defender"]) for boss in self._bosses())
+        if len(plan) <= most or wins:
+            return plan
+        best = sorted(plan, key=lambda id: (bool(objects[id].card and objects[id].card.commander), self._look(objects[id])["power"]), reverse=True)
+        return {id: plan[id] for id in best[:most]}
 
     def _could_die(self, boss, p):
         """Whether the creatures of this player could kill it together."""

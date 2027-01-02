@@ -350,6 +350,23 @@ class FreeTest(CopyCase):
         self.put(0, "Enchantment", text="Whenever a nontoken creature you control enters, if it doesn't have the same name as another creature you control, draw a card.")
         self.assertIsNone(self.free(bear))
 
+    def test_104_3c_what_waits_on_the_stack_will_take_cards_too(self):
+        boss, draw = self.boss(), self.spell_of("Draw two cards.")
+        for id in self.game.state.zone("library", 0)[14:]:
+            self.game.state.move(self.game.state.objects[id], "exile")
+        self.assertIs(self.free(draw), draw)
+        for _ in range(3):
+            self.game.state.add_ability(0, {"ability": "tester-1", "source": boss.id, "event": 1})
+        self.assertIsNone(self.free(draw))
+
+    def test_104_3c_damage_that_draws_as_many_cards(self):
+        self.put(0, pt=(12, 12), cost="{9}")
+        insight = self.spell_of("Choose target creature you control. Whenever that creature deals combat damage to a player or planeswalker this turn, draw that many cards.")
+        self.assertIs(self.free(insight), insight)
+        for id in self.game.state.zone("library", 0)[16:]:
+            self.game.state.move(self.game.state.objects[id], "exile")
+        self.assertIsNone(self.free(insight))
+
     def stack_own(self, count):
         for _ in range(count):
             self.spell("Draw a card.", player=0)
@@ -616,6 +633,30 @@ class AttackTest(CopyCase):
             self.put(p, pt=(10, 3))
         self.assertEqual(self.attacks(boss), [None])
         self.game.state.players[1].poison = 5
+        self.assertEqual(self.attacks(boss), [1])
+
+    def leave(self, count):
+        for id in self.game.state.zone("library", 0)[count:]:
+            self.game.state.move(self.game.state.objects[id], "exile")
+
+    def test_104_3c_it_attacks_with_no_more_than_it_can_draw_for(self):
+        self.put(0, "Enchantment", text="Whenever a creature you control deals combat damage to a player, draw a card.")
+        boss, others = self.boss(face=1), [self.put(0, pt=(3, 3)) for _ in range(4)]
+        self.put(1, pt=(0, 30)), self.put(2, pt=(0, 30))
+        self.bot.crowds = True
+        before = sum(p is not None for p in self.attacks(*others))
+        self.leave(4)
+        self.assertGreater(before, 2)
+        self.assertLessEqual(sum(p is not None for p in self.attacks(boss, *others)), 2)
+        self.leave(0)
+        self.assertEqual(self.attacks(boss, *others), [None] * 5)
+
+    def test_104_3c_unless_that_wins(self):
+        self.put(0, "Enchantment", text="Whenever a creature you control deals combat damage to a player, draw a card.")
+        boss = self.boss(face=1)
+        self.leave(0)
+        self.assertEqual(self.attacks(boss), [None])
+        self.game.state.players[2].lost = True
         self.assertEqual(self.attacks(boss), [1])
 
     def test_no_risk_while_it_can_still_be_copied(self):
