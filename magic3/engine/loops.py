@@ -5,9 +5,12 @@ with those before it. If one comes up for the third time, nobody can stop the lo
 
 A loop in which something keeps growing, such as a creature or the number of tokens, isn't noticed, except for life and
 damage. Nor is one within a single effect, or of state-based actions alone.
+
+One that goes on through combat after combat is stopped by a limit on the combats in a turn, which the turn itself checks.
 """
 from dataclasses import fields
 
+MOST_COMBATS = 10  # in one turn. The game is a draw if another would begin. This is a house rule, and not a rule of Magic
 PATIENCE = 30  # how many things resolve before positions are compared, as that takes time
 TIMES = 3  # how often a position comes up before the game is a draw
 PLENTY = 200  # more life or damage than this makes no difference to any card

@@ -1,4 +1,7 @@
 """Attacking several times in a turn: what has attacked, combats that an effect adds, exert, and triggers about attacks and blocks."""
+from unittest.mock import patch
+
+from magic3.engine import game
 from tests.test_combat import attack, block, fight
 from tests.test_costs_and_mana import CostCase
 from tests.test_engine import card, run
@@ -29,6 +32,44 @@ class CombatCase(CostCase):
 
     def untaps(self):
         return [e["step"] for e in self.game.log if e["action"] == "untap"]
+
+
+class TooManyCombatsTest(CombatCase):
+    """More than ten combats in a turn make the game a draw. This is a house rule and not a rule of Magic."""
+    def setUp(self):
+        super().setUp()
+        self.new("Creatures you control have haste.", "Enchantment")  # so nothing is going on besides
+
+    def combats(self, count):
+        self.turn(steps=["begin-combat", "end-combat"] * count)
+
+    def reasons(self):
+        return [e["reason"] for e in self.game.log if e["action"] == "draw-game"]
+
+    def test_ten_combats_in_a_turn_are_not_a_draw(self):
+        self.combats(10)
+        self.assertEqual((self.began(), self.game.over, self.reasons()), (10, False, []))
+
+    def test_an_eleventh_is_a_draw_before_it_begins(self):
+        self.combats(12)
+        self.assertEqual((self.began(), self.game.over, self.game.winner), (10, True, None))
+        self.assertEqual(self.reasons(), ["more than 10 combats in one turn"])
+
+    def test_a_combat_that_is_skipped_does_not_count(self):
+        for part in ("combat", "begin-combat"):
+            self.setUp()
+            self.game.state.skips[self.game.state.active, part] = 1
+            self.combats(11)
+            self.assertEqual((self.began(), self.game.over), (10, False), part)
+
+    def test_the_count_starts_again_each_turn(self):
+        for player in range(2):
+            for _ in range(5):
+                self.put("forest", player, "library")
+        with patch.object(game, "STEPS", ["untap", *["begin-combat", "end-combat"] * 10, "cleanup"]):
+            for _ in range(2):
+                run(self.game._take_turn())
+        self.assertEqual((self.began(), self.game.over, self.reasons()), (20, False, []))
 
 
 class HasAttackedTest(CombatCase):

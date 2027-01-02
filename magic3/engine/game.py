@@ -897,6 +897,9 @@ class Game:
                     continue
             if self._skips(state.active, step):
                 continue
+            if step == "begin-combat" and state.begun[step] >= loops.MOST_COMBATS:  # a house rule
+                yield from self.carry_out([{"action": "draw-game", "reason": f"more than {loops.MOST_COMBATS} combats in one turn"}])
+                continue
             if step in ("declare-blockers", "first-strike-damage", "combat-damage") and not fighting:
                 continue  # nothing attacked (rule 508.8)
             if step == "first-strike-damage" and not combat.any_strike_first(self):
