@@ -25,7 +25,7 @@ FIRING_LIMIT = 10_000
 OPEN = ["todo", "action", "proposal", "trigger-pending", "effect", "note", "may-pick", "permit", "allowance",
         "cost-change", "prevention", "obeys", "limit", "group-limit", "combat-cost", "may-exert", "mana-bonus"]  # the kinds card rules may edit
 SENT = READ_ONLY | {"todo", "action"}  # the kinds the engine writes and rules need to see
-STATED = ["needs-target", "modes", "mode", "cast-option", "hand-ability", "loyalty-ability",
+STATED = ["needs-target", "modes", "mode", "cast-option", "hand-ability", "hand-mana", "loyalty-ability",
           "foretell", "cast-cost", "object-cost", "enchant", "enters-choosing", "enters-as-copy",
           "graveyard-cast", "enters-prepared", "reconfigure", "chapter", "read-ahead", "counter-limit", "dungeon", "room", "strive", "turn-up", "turns-up-with"]  # fixed facts the engine reads
 # What sets rules going. These are sent last, so that a rule that counts something sees the whole picture.

@@ -214,6 +214,85 @@ class AuraTest(Case):
         self.assertEqual(self.may_target("bolt", 0), {0, 1, "small", "big"})
 
 
+class EachMainPhaseTest(Case):
+    CARPET = ("At the beginning of each of your main phases, if you haven't added mana with this ability this turn, you may add X mana of "
+              "any one color, where X is the number of Islands target opponent controls.")
+
+    def main(self, step, *wanted):
+        """The mana that it adds as this phase begins."""
+        self.game.happened("begin-step", step=step, player=self.game.state.active)
+        self.game._react()
+        self.go(*wanted)
+        pool, self.game.state.players[0].pool = self.game.state.players[0].pool, []
+        return pool
+
+    def grow(self, islands=2):
+        self.begin(self.CARPET, "Enchantment")
+        self.put("tester")
+        for _ in range(islands):
+            self.put("island", 1)
+
+    def test_505_1_once_in_either_main_phase(self):
+        self.grow()
+        self.assertEqual(self.main("main-1", "Yes", "Red"), ["R", "R"])
+        self.assertEqual(self.main("main-2", "Yes", "Red"), [])
+        self.game.expire("turn")
+        self.assertEqual(self.main("main-2", "Yes", "Red"), ["R", "R"])
+
+    def test_it_may_wait_for_the_second(self):
+        self.grow()
+        self.assertEqual(self.main("main-1", "Don't"), [])
+        self.assertEqual(self.main("main-2", "Yes", "Red"), ["R", "R"])
+
+    def test_no_mana_was_added_if_there_are_no_islands(self):
+        self.grow(0)
+        self.assertEqual(self.main("main-1", "Yes", "Red"), [])
+        self.put("island", 1)
+        self.assertEqual(self.main("main-2", "Yes", "Red"), ["R"])
+
+    def test_not_in_an_opponents_main_phase(self):
+        self.grow()
+        self.game.state.active = 1
+        self.assertEqual(self.main("main-1", "Yes", "Red"), [])
+
+
+class CastNowTest(Case):
+    CHANDRA = "Exile the top card of your library. You may cast that card. If you don't, Tester deals 2 damage to each opponent."
+    EMBLEM = 'You get an emblem with "Whenever you cast a spell, this emblem deals 5 damage to any target."'
+
+    def flip(self, top, mana, wanted):
+        self.begin(self.CHANDRA, "Sorcery")
+        self.library("forest", top)
+        self.pool(mana)
+        self.spell("tester", 0)
+        self.auto(self.game.resolve_top(), wanted)
+
+    def test_608_2g_it_is_cast_for_its_cost(self):
+        self.flip("small", "GG", "Cast Small")
+        self.assertEqual((self.game.state.players[0].pool, self.life(1), names(self.game, "stack")), (["G"], 40, ["small"]))
+
+    def test_608_2g_damage_if_it_isnt_cast(self):
+        for top, mana, wanted in (("small", "G", "Don't"), ("small", "", "Cast"), ("forest", "G", "Cast")):
+            self.flip(top, mana, wanted)
+            self.assertEqual((self.life(1), self.life(), names(self.game, "exile")), (38, 40, [top]), top)
+
+    def test_it_cant_be_cast_later(self):
+        self.flip("small", "G", "Don't")
+        self.assertEqual(self.offers(), [])
+
+    def test_114_4_an_emblem_that_triggers(self):
+        self.begin(self.EMBLEM, "Sorcery")
+        self.resolve_tester(), self.resolve_tester()  # two emblems
+        self.game.expire("turn")
+        self.play("rite", "G")
+        self.go("Player 1")
+        self.assertEqual(self.life(1), 30)
+        self.game.state.active = 1
+        self.play("rite", "G", player=1)
+        self.go("Player 1")
+        self.assertEqual(self.life(1), 31)
+
+
 class CopyTest(Case):
     def test_614_12_a_copy_until_end_of_turn_as_it_enters(self):
         self.begin("{T}: Add {R}.\nAs Tester enters, you may have it become a copy of any creature on the battlefield until end of turn, except it has haste.",
@@ -276,6 +355,79 @@ class CopyTest(Case):
         self.assertEqual((self.life(0), self.life(1)), (41, 41))
 
 
+class NameTest(Case):
+    PROJECT = ("Whenever a nontoken creature you control enters, if it doesn't have the same name as another creature you control or a creature card in "
+               "your graveyard, draw a card.")
+
+    def project(self):
+        self.begin(self.PROJECT, "Enchantment")
+        self.put("tester")
+        self.library(*["forest"] * 5)
+
+    def test_201_2_the_same_name(self):
+        for drawn, *before in ((1,), (1, ("battlefield", 0, "small"), ("graveyard", 0, "small")), (1, ("battlefield", 1, "big"), ("graveyard", 1, "big")),
+                               (0, ("battlefield", 0, "big")), (0, ("graveyard", 0, "big"))):
+            self.project()
+            for zone, player, key in before:
+                self.put(key, player, zone)
+            self.enters_field(self.put("big", zone="library"))
+            self.assertEqual(self.hand(), drawn, before)
+
+    def test_603_4_it_is_checked_again(self):
+        self.project()
+        self.do({"action": "move", "object": self.put("big", zone="hand").id, "to": "battlefield"})
+        self.auto(self.game.settle())
+        self.assertEqual(len(self.game.state.zone("stack")), 1)
+        self.put("big", zone="graveyard")
+        self.auto(self.game.resolve_top())
+        self.assertEqual(self.hand(), 0)
+
+    def test_603_4_it_doesnt_trigger_at_all(self):
+        self.project()
+        self.put("big", zone="graveyard")
+        self.do({"action": "move", "object": self.put("big", zone="hand").id, "to": "battlefield"})
+        self.auto(self.game.settle())
+        self.assertEqual(self.game.state.zone("stack"), [])
+
+    def test_708_2_face_down_creatures_have_no_name(self):
+        self.project()
+        for _ in range(2):
+            top = self.put("small", zone="hand")
+            self.auto(self.game.carry_out([{"action": "move", "object": top.id, "to": "battlefield", "face-down": "manifest"}]))
+            self.go()
+        self.assertEqual(self.hand(), 2)
+
+
+class CommandZoneTest(Case):
+    """The commander here is a Bear."""
+    TEXT = ("When Tester enters, you may put a commander you own from the command zone onto the battlefield. It gains haste. Return it to the command "
+            "zone at the beginning of the next end step.")
+
+    def borrow(self):
+        self.begin(self.TEXT, "Creature")
+        self.enters_field(self.put("tester", zone="hand"), "Yes", "Bear")
+        return next(o for o in self.game.state.permanents() if o.key == "bear")
+
+    def test_a_commander_for_a_turn(self):
+        bear = self.borrow()
+        self.assertIn("haste", self.seen(bear)["keywords"])
+        self.assertEqual(names(self.game, "command", 0), [])
+        self.end_step()
+        self.assertEqual((names(self.game, "command", 0), self.field()), (["bear"], ["tester"]))
+        self.assertFalse(any(self.game.state.players[0].commander_casts.values()))  # it wasn't cast
+
+    def test_400_7_it_stays_where_it_went(self):
+        bear = self.borrow()
+        self.auto(self.game.carry_out([{"action": "move", "object": bear.id, "to": "hand"}]), "Leave it")
+        self.end_step()
+        self.assertEqual((names(self.game, "command", 0), names(self.game, "hand", 0)), ([], ["bear"]))
+
+    def test_nobody_is_there(self):
+        self.borrow()
+        self.enters_field(self.put("tester", zone="hand"), "Yes")
+        self.assertEqual(self.field(), ["bear", "tester", "tester"])
+
+
 class BlitzTest(Case):
     def blitz(self, how="Cast Tester (blitz)"):
         self.begin("Blitz {1}{R}", "Creature", keywords=["Blitz"])
@@ -307,6 +459,90 @@ class BlitzTest(Case):
         self.blitz().controller = 1
         self.end_step()
         self.assertEqual(self.field(1), ["tester"])
+
+
+class FoundTest(Case):
+    CLANS = ("Search your library for three creature cards and reveal them. If you reveal three cards with different names, choose one of them at random and put "
+             "that card into your hand. Shuffle the rest into your library.")
+
+    def search(self, library, *choices):
+        self.begin(self.CLANS)
+        self.library(*library)
+        self.spell("tester", 0)
+        run(self.game.resolve_top(), *choices)
+        return names(self.game, "hand", 0), len(self.game.state.library(0))
+
+    def test_one_of_three_at_random(self):
+        hand, left = self.search(["big", "small", "greeter", "forest"], "Big", "Small", "Greeter")
+        self.assertEqual((len(hand), left), (1, 3))
+        self.assertIn(hand[0], ("big", "small", "greeter"))
+        self.assertEqual(sum(e["action"] == "reveal" for e in self.game.log), 3)
+
+    def test_201_2_nothing_without_three_different_names(self):
+        self.assertEqual(self.search(["big", "big", "greeter", "forest"], "Big", "Big", "Greeter"), ([], 4))
+        self.assertEqual(self.search(["big", "small", "forest"], "Big", "Small", "Find nothing"), ([], 3))
+
+
+class HandManaTest(Case):
+    def ape(self, *others):
+        self.begin("Exile this card from your hand: Add {R}.", "Creature", cost="{R}")
+        for key in ("tester", *others):
+            self.put(key, zone="hand")
+
+    def cast_first(self, key):
+        self.auto(self.game.cast(next(a for a in self.game.available_actions(0) if a["card"] == key and a["action"] == "cast")))
+
+    def test_605_1a_mana_from_hand(self):
+        self.ape("trick")
+        self.cast_first("trick")
+        self.assertEqual((names(self.game, "exile"), names(self.game, "hand", 0), self.game.state.players[0].pool), (["tester"], [], []))
+
+    def test_605_3a_a_player_may_use_it_at_any_time(self):
+        self.ape()
+        run(self.game.priority(), "Exile Tester for {R}", "Pass", "Pass")
+        self.assertEqual(names(self.game, "exile"), ["tester"])
+
+    def test_601_2a_it_doesnt_pay_for_itself(self):
+        self.ape()
+        self.assertEqual(self.offers(), [])
+        self.put("tester", zone="hand")
+        self.cast_first("tester")
+        self.assertEqual((names(self.game, "exile"), names(self.game, "hand", 0), names(self.game, "stack")), (["tester"], [], ["tester"]))
+
+    def test_601_2h_it_cant_be_discarded_for_the_same_spell(self):
+        self.ape("toss")
+        self.assertEqual(self.offers(), [])
+        self.put("big", zone="hand")
+        self.assertEqual(self.offers(), ["toss"])
+        self.cast_first("toss")
+        self.assertEqual((names(self.game, "exile"), names(self.game, "graveyard", 0)), (["tester"], ["big"]))
+
+    def test_only_from_its_owners_hand(self):
+        self.ape("trick")
+        self.game.state.move(self.game.state.objects[self.game.state.zone("hand", 0)[0]], "graveyard")
+        self.put("tester"), self.put("tester", 1, "hand")
+        self.assertEqual(self.offers(), [])
+
+    def test_what_is_used_up_pays_last(self):
+        self.ape("trick")
+        self.put("forest")
+        self.cast_first("trick")
+        self.assertEqual(names(self.game, "exile"), [])
+
+
+class BlockedByItTest(Case):
+    def test_608_2h_what_it_blocked_is_remembered_once_it_is_sacrificed(self):
+        self.begin("Defender\n{R}, Sacrifice Tester: It deals 2 damage to target creature it's blocking.", "Creature", keywords=["Defender"])
+        tester, big, small = self.put("tester"), self.put("big", 1), self.put("small", 1)
+        self.game.state.attacks = {o.id: Attack(0) for o in (big, small)}
+        self.game.state.attacks[big.id].blockers = [tester.id]
+        self.game.state.active, self.game.state.step = 1, "declare-blockers"
+        self.pool("R")
+        asked = self.auto(self.game._activate(next(a for a in self.game.available_actions(0) if a["action"] == "activate")))
+        self.assertEqual([len(d.options) for d in asked if d.kind == "target"], [1])
+        self.assertEqual(self.field(), [])
+        self.go()
+        self.assertEqual((big.damage, small.damage), (2, 0))
 
 
 class ManyTargetsTest(Case):

@@ -251,6 +251,12 @@ def how_many(ability, text):
         return Amount(f"(length$ (find-all-facts ((?f note)) (and (eq ?f:name {name}) (eq (nth$ 1 ?f:data) {player.var}))))", player.lhs, True)
     if re.fullmatch(r"opponents? you(?:'ve)? attacked this turn", text, re.I):
         return Amount("(length$ (find-all-facts ((?f note)) (and (eq ?f:name attacked-player) (eq (nth$ 1 ?f:data) ?c))))", [], True)
+    if match := re.fullmatch(r"(.+) (target (?:player|opponent)) controls", text, re.I):
+        player, things = who(ability, match[2]), read_things(match[1])
+        if things.kind != "permanent":
+            raise Unread(text)
+        things.add(f"(eq {{controller}} {player.var})")
+        return Amount(things.count(), player.lhs, True)
     if match := re.fullmatch(r"(.+) they control", text, re.I):
         player, things = who(ability, "they"), read_things(match[1])
         if things.kind != "permanent":
@@ -985,6 +991,19 @@ def _put_down(ability, player, many, how):
     player, count = who(ability, player or "you"), amount(ability, many) if many else Amount("1")
     ability.todo([*player.lhs, *count.lhs], f"(action manifest) (player {player.var}) (count {count.expr}) (face-down {how})", reads=count.reads)
     ability.it = _put_there("library", many is not None and many.lower() != "one")
+
+
+@effect(r"put a commander you own from the command zone onto the battlefield")
+def _put_commander(ability, match):
+    name = ability.new_name()
+    ability.todo([], f'(action choose) (player ?c) (from command) (count 1) (least 1) (ability {name}) (reason "Put which commander onto the battlefield?")')
+    ability.branch(name, lambda: ability.todo(["(chosen (object ?chosen))"], "(action move) (object ?chosen) (to battlefield) (controller ?c)"))
+    ability.it = _put_there("command")
+
+
+@effect(r"return (it|them) to the command zone")
+def _to_command_zone(ability, match):
+    act(ability, on_battlefield(what(ability, match[1])), "(action move) (object {}) (to command)", leaves=True)
 
 
 def _put_there(zone, plural=False):
@@ -1890,6 +1909,13 @@ def _add_lasting_mana(ability, match):
     ability.out[first:] = [re.sub(r"\(action add-mana(-of)?\)", r"\g<0> (duration turn)", text) for text in ability.out[first:]]
 
 
+@effect(r"add X mana of any one color, where X is (.+)")
+def _add_much_of_any(ability, match):
+    value, name = quantity(ability, match[1]), ability.new_name()
+    ability.write([], [f"(assert (todo (action choose-color) (player ?c) (ability {name})))"])
+    ability.branch(name, lambda: ability.todo(["(resolving (color ?color))", *value.lhs], f"(action add-mana) (player ?c) (mana (mana-list ?color {value.expr}))"))
+
+
 @effect(r"add (one|two|three|four|five) mana of any (?:one )?color")
 def _add_any_mana(ability, match):
     many = number(match[1])
@@ -1954,6 +1980,14 @@ def _search_either_place(ability, match):
     wanted = _library_card((match[1] or "") + (match[2] or ""), ability)
     ability.todo([], f"(action search) (player ?c){_reveals(match[0])} (count 1) (from either) {wanted} (to {'hand' if 'hand' in match[3] else 'battlefield'})"
                  + (" (tapped TRUE)" if match[4] else ""))
+
+
+@long_effect(rf"search your library for ({NUMBER}) (.+?) cards and reveal them\. If you reveal \1 cards with different names, choose one of them at random and "
+             r"put that card into your hand\. Shuffle the rest into your library")
+def _search_for_unalike(ability, match):
+    many = number(match[1])
+    ability.todo([], f"(action search) (player ?c) (count {many}) {_library_card(match[2])} (reveals taken) (to hand) (unalike {many})")
+    ability.it = None
 
 
 @long_effect(r"the owner of (target .+?) shuffles it into their library, then reveals the top card of their library\. "
@@ -2579,6 +2613,42 @@ def _no_maximum_hand_size(ability, match):
     ability.write([], ["(assert (note (name no-maximum-hand-size) (player ?c)))"])
 
 
+@long_effect(r"exile the top card of your library\. You may cast (?:that card|it)\. If you don't, ([^.]+)")
+def _cast_top_or_else(ability, match):
+    """It is cast now, for its cost (rule 608.2g). If it can't be, or there is no card, that is not casting it."""
+    name, otherwise = ability.new_name(), ability.new_name()
+    ability.todo([], f"(action exile-top) (player ?c) (count 1) (ability {name})")
+
+    def cast(ability=ability):
+        ability.todo(["(chosen (object ?chosen))"], f"(action cast) (object ?chosen) (player ?c) (pays TRUE) (otherwise {otherwise})")
+        ability.write(["(not (chosen))"], [f"(assert (todo (action then) (ability {otherwise})))"])
+    ability.it = None
+    ability.branch(name, cast)
+    ability.branch(otherwise, lambda: _must_read(ability, match[1]))
+    ability.it = None
+
+
+@effect(r"you get an emblem with (emblem-[\w-]+)")
+def _get_emblem(ability, match):
+    """CardReader has written the emblem's rules. It is a note that never ends, and its timestamp tells it from others like it."""
+    ability.write([], [f"(assert (note (name {match[1]}) (player ?c) (timestamp ?t)))"])
+
+
+def emblem(reader, text):
+    """Writes the rules of an emblem with this triggered ability, and returns the name of its note (rule 114.4)."""
+    match = re.fullmatch(r"(?:Whenever|When|At) (.+?), (.+?)\.?", text.replace("this emblem", "~").replace("This emblem", "~"))
+    if not match or "~" in match[1]:
+        raise Unread(text)
+    name = f"emblem-{reader.name()}"
+    found = type(reader).event(_Lasting(f"(note (name {name}) (player ?c) (timestamp ?made))"), match[1])
+    then = Ability(reader.key, name, reader.out, reader.facts, event=found.event)
+    read_effects(then, match[2])
+    remembered = (f" (about {found.event[then.about][0]})" if then.about else "") + (f" (much {found.event['amount'][0]})" if then.much else "")
+    reader.out.append(rule(f"{name}-trigger", found.lhs, [
+        f"(assert (trigger-pending (ability {name}) (controller ?c) (event ?event){remembered} (which ?made)))"]))
+    return name
+
+
 @effect(EXILE_TOP)
 def _exile_top(ability, match):
     """Notes what it exiled, for "cards exiled with ~"."""
@@ -2934,6 +3004,14 @@ MAX_SPEED = "(player (id ?c) (speed 4))"  # rule 702.178a
 COUNTED = {"or more": ">=", "or fewer": "<=", "or less": "<="}
 
 
+SAME_NAME = r"it doesn't have the same name as another creature you control or a creature card in your graveyard"
+
+
+def mana_not_added(name):
+    """What is true until the ability with this name has added mana this turn."""
+    return f"(not (note (name added-mana) (source ?self) (data {name})))"
+
+
 def condition(ability, text, lasting=False):
     """Patterns that match while this is true. A lasting one must be patterns CLIPS can keep watching, not a query."""
     try:
@@ -2985,6 +3063,14 @@ def _condition(ability, text, lasting):
     if re.fullmatch(r"(?:that creature|it) dies this way", text, re.I) and ability is not None:
         ability.waiting = True
         return [f"(exists (did (action move) (was {on_battlefield(pronoun(ability)).var}) (from battlefield) (to graveyard)))"]
+    if re.fullmatch(SAME_NAME, text, re.I) and ability is not None:
+        ref = on_battlefield(pronoun(ability))
+        if ref.plural:
+            raise Unread(text)
+        return [*ref.lhs, f"(test (not (shares-its-name {ref.var} ?c)))"]
+    if re.fullmatch(r"you haven't added mana with this ability this turn", text, re.I) and ability is not None:
+        ability.notes_mana = ability.name
+        return [mana_not_added(ability.name)]
     if match := re.fullmatch(r"(?:~|it) (is|isn't) (monstrous|renowned)", text, re.I):
         found = f"(exists (note (name become) (data ?self {match[2].lower()})))"
         return [found if match[1] == "is" else f"(not {found})"]

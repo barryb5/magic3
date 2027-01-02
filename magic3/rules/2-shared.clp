@@ -113,6 +113,20 @@
    (do-for-fact ((?f permanent)) (eq ?f:id ?id) (return ?f:power))
    0)
 
+; Whether this permanent has the name of another creature this player controls, or of a creature card in their graveyard. What has no
+; name doesn't share one (rule 201.2b).
+(deffunction shares-its-name (?id ?player)
+   (bind ?name nil)
+   (do-for-fact ((?f permanent)) (eq ?f:id ?id) (bind ?name ?f:name))
+   (and (neq ?name nil) (neq ?name "")
+        (or (any-factp ((?f permanent)) (and (eq ?f:name ?name) (neq ?f:id ?id) (eq ?f:controller ?player) (eq ?f:left FALSE) (member$ Creature ?f:types)))
+            (any-factp ((?z zone-card)) (and (eq ?z:name ?name) (eq ?z:zone graveyard) (eq ?z:owner ?player) (member$ Creature ?z:types))))))
+
+; The attackers that it blocks, or did as it left
+(deffunction blocked-by (?id)
+   (do-for-fact ((?f permanent)) (eq ?f:id ?id) (return (create$ ?f:blocks)))
+   (create$))
+
 ; The least toughness among creatures this player controls, for bolster
 (deffunction least-toughness (?player)
    (bind ?least 1000000)
@@ -617,6 +631,12 @@
    (happened (action attack) (by ?p))
    =>
    (this-turn attack ?p))
+
+; (note (name added-mana) (source ?permanent) (data ?ability) (duration turn)), for an add-mana line that names the ability it is from
+(defrule this-turn-added-mana
+   (happened (action add-mana) (source ?p) (ability ?ability&~nil))
+   =>
+   (assert (note (name added-mana) (source ?p) (data ?ability) (duration turn))))
 
 ; (note (name attacked) (data ?attacker ?event ?player ?defender) (duration turn)), one for each time that a creature was declared as an
 ; attacker. player is nil if it attacked a planeswalker or battle, and defender is the player who then was defending.

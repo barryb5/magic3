@@ -53,7 +53,7 @@
 
 ; A card in a graveyard or in exile. Of one that is face down, only the id, zone and owner are known (rule 406.3a).
 (deftemplate zone-card
-   (slot id) (slot zone) (slot card) (slot owner) (multislot types) (multislot subtypes) (multislot supertypes)
+   (slot id) (slot zone) (slot card) (slot name) (slot owner) (multislot types) (multislot subtypes) (multislot supertypes)
    (slot mana-value) (multislot counters) (slot suspended)
    (slot discarded))                     ; TRUE if it is in a graveyard because it was discarded this turn
 
@@ -140,6 +140,7 @@
                                          ; for dig-until, exile if they stay there; for reveal-until, top if they do
    (slot drawn)                          ; TRUE for a choose from hand of only what was drawn this turn
    (slot play)                           ; TRUE for a cast that may also play a land
+   (slot pays)                           ; TRUE for a cast that isn't free. otherwise is then the step that follows if nothing is cast
    (slot face-down)                      ; TRUE for a move to exile that only the owner sees. For a move to the battlefield or the stack,
                                          ; and for manifest, why it is face down: morph, disguise, manifest, cloak or effect
    (slot yes) (slot no)                  ; for an offer that is a choice of two things, what they are called
@@ -147,10 +148,12 @@
    (slot reveals)                        ; for search and dig, taken if everyone sees the cards taken. For dig, all if they see every card
    (slot unlike)                         ; for dig-until, a spell or card whose name the card found can't have
    (slot exact)                          ; for search, the mana value that a card must have
+   (slot unalike)                        ; for search, how many cards with different names must be found. Then only one of them,
+                                         ; picked at random, goes anywhere, and otherwise none do
    (slot only)                           ; for search, the type of the cards that go to the first place
    (slot regenerate)                     ; FALSE for a destroy that regeneration can't stop
    (slot rider)                          ; for add-mana, the ability that triggers as this mana is spent on a spell
-   (slot most) (slot from)               ; for dig, how many may be taken; for choose, hand to pick from there; for search, either
+   (slot most) (slot from)               ; for dig, how many may be taken; for choose, hand or command (for a commander) to pick from there; for search, either
                                          ; if it is of the library, the graveyard or both
    (slot one-each)                       ; TRUE for a dig that takes at most one card for each of its types
    (multislot either)                    ; kinds of card to find, as words that must all fit: R Creature or Artifact Creature
@@ -309,6 +312,8 @@
 (deftemplate strive (slot card) (multislot cost))
 (deftemplate cast-cost (slot card) (multislot cost) (multislot pay-with))   ; an additional cost that must be paid
 (deftemplate hand-ability (slot card) (slot does) (multislot cost) (multislot pay-with))
+; "Exile this card from your hand: Add {R}", with the choices as in action's adds
+(deftemplate hand-mana (slot card) (multislot adds))
 (deftemplate loyalty-ability (slot card) (slot does) (slot loyalty))   ; loyalty is the cost: 1, -2 or -X
 ; What turns it face up: the name is morph, megamorph or disguise, which also let it be cast face down. And the counters that it
 ; gets as it is turned face up, as kind then number.

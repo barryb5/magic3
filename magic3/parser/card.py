@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from ..importer.deck import card_key
 from .ability import SELF, Ability, Amount, Ref, head, rule
 from .costs import MANA, cost_slots, object_cost, read_cost, symbols
-from .effects import (BASE_SIZE, CANT, COMBAT, EXILE_TOP, FROM, KEYWORDS_LIST, MAX_SPEED, MORE_BLOCKS, SIZE, blocks_more, condition, exceptions, how_many, keyword_words, quantity, something_else, read_effects,
+from .effects import (BASE_SIZE, CANT, COMBAT, EXILE_TOP, FROM, KEYWORDS_LIST, MAX_SPEED, MORE_BLOCKS, SIZE, blocks_more, condition, exceptions, how_many, keyword_words, quantity, something_else, read_effects, SAME_NAME, mana_not_added, emblem,
                       read_kinds, read_sentence)
 from .meanings import PLAIN, meaning
 from .things import COUNTER, NUMBER, Unread, number, read_things, watchable
@@ -241,6 +241,7 @@ class CardReader:
             name = self.ward(text[len("Ward—"):]) if text.startswith("Ward—") else self.give(text.rstrip(".,") + ".")
             return name + "." * (text.endswith(".") and bool(re.match(r"$| [A-Z~]", after)))
         line = line.replace('"legend rule"', "legend rule")
+        line = re.sub(r'\bemblem with "([^"]+)"', lambda match: f"emblem with {emblem(self, match[1])}" + "." * match[1].endswith("."), line)
         line = re.sub(r'"([^"]+)"', keyword, line)  # first, since such an ability may give itself
         line = re.sub(rf"\b(have|has|gains?|and|with) ({PLAIN})(?= until|[.,]|$)",
                       lambda match: f"{match[1]} {self.give(' '.join(meaning(match[2])))}", line)
@@ -702,6 +703,12 @@ class CardReader:
         if price != match[1]:
             cost["cost"] = f"{cost.get('cost', '')} (sym-cat life- (length$ ?identity))".strip()
             lhs.append("(player (id ?c) (identity $?identity))")
+        if "exile-from-hand" in cost:
+            made = re.fullmatch(r"Add ((?:\{[WUBRGC]\})+)(?: or ((?:\{[WUBRGC]\})+))?", text.rstrip("."))
+            if not made or len(cost) > 1 or lhs or limits or self.given:
+                raise Unread(line)
+            self.fact("hand-mana", f"(adds {' '.join(''.join(re.findall(r'{(.)}', part)) for part in made.groups() if part)})")
+            return True
         buried = "exile" in cost and "from your graveyard" in match[1] or re.search(r"(?:return|put) ~ from your graveyard", text, re.I)
         if less is None and self.mana_ability(cost, text.rstrip("."), lhs, extra or once, limits):
             return True
@@ -1053,7 +1060,12 @@ class CardReader:
             name = self.name()
             if condition_text := re.match(r"if (.+?), ", text):
                 about = re.sub(r"^it's (?=(?:not )?your |the first |day|night|neither )", "", condition_text[1])
-                if not re.search(r"\b(?:it|its|that|they)\b", about) or condition_text[1] in SETTLED:
+                if about == "you haven't added mana with this ability this turn":  # both of these are checked again too
+                    needs.append(mana_not_added(name))
+                elif re.fullmatch(SAME_NAME, condition_text[1]) and "it" in found[0].event:
+                    for one in found:
+                        one.lhs.append(f"(test (not (shares-its-name {one.event['it'][0]} ?c)))")
+                elif not re.search(r"\b(?:it|its|that|they)\b", about) or condition_text[1] in SETTLED:
                     # It is checked as it triggers and again as it resolves (rule 603.4).
                     needs += condition(None, condition_text[1])
                     if condition_text[1] in SETTLED:
@@ -2418,12 +2430,12 @@ def _cycled(reader, match):
 
 
 STEPS = {"upkeep": "upkeep", "draw step": "draw", "end step": "end", "first main phase": "main-1", "precombat main phase": "main-1",
-         "postcombat main phase": "main-2", "postcombat main phases": "main-2",
+         "postcombat main phase": "main-2", "postcombat main phases": "main-2", "main phases": "main-1|main-2",
          "combat": "begin-combat"}
 
 
 @event(r"the beginning of (?:(your|each|each player's|each opponent's|the|each of your|(?:each of )?enchanted player's) "
-       r"(?:(first) )?(upkeep|draw step|end step|first main phase|precombat main phase|postcombat main phases?)( each turn)?|"
+       r"(?:(first) )?(upkeep|draw step|end step|first main phase|precombat main phase|postcombat main phases?|main phases)( each turn)?|"
        r"(combat) on (your) turn|(each) (combat))")
 def _step_begins(reader, match):
     whose = match[1] or match[6] or match[7]

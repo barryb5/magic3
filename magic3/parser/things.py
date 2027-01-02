@@ -104,6 +104,11 @@ def _attacking_you(things, match):
     things.add("(and (eq {attacking} ?c) (eq {attacked} nil))")
 
 
+@after(r"(?:it's|~ is) blocking")
+def _blocked_by_it(things, match):
+    things.add("(member$ {id} (blocked-by ?self))")
+
+
 @after(r"you own")
 def _owned(things, match):
     things.add("(eq {owner} ?c)", owner="you")
