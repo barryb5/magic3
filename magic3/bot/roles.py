@@ -27,6 +27,11 @@ TEAM = re.compile(r"creatures you control (?:get \+|gain (?!hexproof|indestructi
 LANDS = re.compile(r"search (?:your|their) library [^.]*?(?:land|forest|plains|island|swamp|mountain)[^.]*? battlefield|"
                    r"put (?:a|up to \w+) lands? cards? from your hand onto the battlefield|play an additional land|create [^.]*treasure|"
                    r"enchanted (?:land|forest) is tapped for mana|\{t\}: untap target (?:land|forest)")
+RETURNS = re.compile(r"(?:this creature|enchanted (?:creature|permanent)) dies[^.]*, return (?:it|that card) to the battlefield")
+REDIRECTS = re.compile(r"change the targets? of target|choose new targets for target")
+STINGS = re.compile(r"\bdeals? (?:(?:\d+|x|that much) )?damage (?:equal to its power )?to (?:that player|them|each opponent|target opponent|any target|that \w+'s controller)|"
+                    r"(?:that player|they|each opponent|target player|its controller) loses? (?:\d+|x|half|life)")  # each time something happens
+MULTIPLIES = re.compile(r"deals (?:double|triple|twice) that damage|loses life equal to the life (?:they|that player) lost")
 SACRIFICES = re.compile(r"(?:each opponent|target player|target opponent) sacrifices (?:a|an|\w+) [^.]*?(?:creature|planeswalker|permanent)")
 
 
@@ -79,6 +84,28 @@ def aim(text):
     return 1 if re.search(r"\btarget|enchant ", text) else 0
 
 
+def stings(text):
+    """What triggers each ability that makes an opponent lose life over and over, and how likely it is in a turn of theirs."""
+    for line in clean(text).split("\n"):
+        found = re.match(r"(?:[\w' ]+ — )?((?:whenever|at the|when [^,]* and whenever) [^,]*), ", line)
+        if not found or not STINGS.search(effect(line)):
+            continue
+        when = found[1]
+        if re.search(r"\byour?\b|except the first|second spell", when) or re.search(r", if [^,]*\bmana\b[^,]* spent|, if no mana", line):
+            yield when, 0.2
+        elif re.search(r"upkeep|end step|draw step|draws a card|casts a spell$|taps a land", when):
+            yield when, 1
+        elif re.search(r"\bcasts |plays a land|\blands? .*enters", when):
+            yield when, 0.7
+        else:
+            yield when, 0.4 if "enters" in when or "graveyard" in when else 0.2
+
+
+def sting(text):
+    """How much of the time this makes an opponent lose life during their own turn, from 0 to 1."""
+    return max((often for _, often in stings(text)), default=0)
+
+
 def can_hit(text):
     """The card types this could target, as far as the words say."""
     found = " ".join(re.findall(r"(?:target|enchant)\b[^.]*", clean(text)))
@@ -126,7 +153,9 @@ def _roles(oracle, types):
             found.add("removal")
         if re.search(r"(?:return|put|cast) [^.]*cards? [^.]*graveyard", does):
             found.add("recursion")
-        if spell and SHIELDS.search(does):
+        if spell and REDIRECTS.search(does):
+            found.add("redirect")
+        if spell and (SHIELDS.search(does) or RETURNS.search(line)):
             found.add("protection")
         if spell and PUMPS.search(does):
             found.add("pump")

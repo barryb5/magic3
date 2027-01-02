@@ -1,6 +1,7 @@
 """Other players' libraries and graveyards, half a library, whole hands, X damage divided, and other spells for all players."""
 import unittest
 
+from magic3.engine import announce
 from tests.test_engine import card, names, run
 from tests.test_exiled_cards import Exiled
 
@@ -259,6 +260,14 @@ class DividedTest(Case):
         self.assertLess(max(len(d.options) for d in asked), 50)
         self.finish()
         self.assertEqual(sorted(o.damage for o in found), [5, 5, 5, 5, 10])
+
+    def test_601_2d_few_ways_among_many_targets_are_found_at_once(self):
+        """Nearly one damage for each: 14 ways for 14 targets, out of 15 to the 14th combinations. This once froze a game."""
+        self.begin(self.COVENANT, "Instant")
+        asked = next(announce._divide(self.game, 0, 15, [{"object": 1}] * 14))
+        self.assertEqual(len(asked.options), 14)
+        self.assertTrue(all(sum(o.data["shares"]) == 15 and min(o.data["shares"]) == 1 for o in asked.options))
+        self.assertEqual(asked.options[0].data["shares"], [1] * 13 + [2])
 
 
 class ForesightTest(Case):

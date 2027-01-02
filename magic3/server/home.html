@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Games to watch</title>
+<meta name="viewport" content="width=device-width">
+<link rel="icon" href="data:,">
+<style>
+:root{color-scheme:dark;--table:#1f3231;--rail:#152322;--board:#294240;--line:#3d5c59;--ink:#f1efe6;--soft:#a9bfba;--hot:#ff7a5c;--new:#ffd66b}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--table);color:var(--ink);font:14px/1.4 "Segoe UI",system-ui,sans-serif}
+header{background:var(--rail);display:flex;flex-wrap:wrap;gap:4px 16px;align-items:baseline;padding:14px 20px}
+h1{font-size:19px;font-weight:600;margin:0}
+main{padding:8px 20px 32px;max-width:1500px}
+h2{font-size:16px;font-weight:600;margin:20px 0 8px}
+.games{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(330px,100%),1fr));gap:10px}
+.game{position:relative;background:var(--board);border:2px solid transparent;border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+.game:hover{border-color:var(--soft)}
+.top{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+h3{font-size:16px;margin:0}
+a{color:inherit;text-underline-offset:3px}
+h3 a{text-decoration:none}
+h3 a::after{content:"";position:absolute;inset:0;border-radius:8px}  /* the whole tile opens the game */
+:focus-visible{outline:2px solid var(--new);outline-offset:2px}
+.soft{color:var(--soft)}
+.failed{color:var(--hot)}
+.odd{list-style:none;margin:0;padding:0;position:relative;z-index:1;justify-self:start}
+.odd a{color:var(--new);display:inline-block;padding:2px 0}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{text-align:right;font-weight:400;padding:2px 0 2px 10px}
+th:first-child{text-align:left;padding-left:0;overflow-wrap:anywhere}
+thead{color:var(--soft);font-size:13px}
+.lost{color:var(--soft)}
+.lost th{text-decoration:line-through}
+.active th{font-weight:600}
+#league{max-width:900px}
+#league p{margin:6px 0 0}
+.board{background:var(--board);border-radius:10px;padding:12px 14px;overflow-x:auto}
+.board table{font-size:15px}
+.board th,.board td{padding-top:5px;padding-bottom:5px;white-space:nowrap}
+.board tbody tr{border-top:1px solid var(--line)}
+.board .bar{width:34%;min-width:130px;padding-left:18px}
+.track{position:relative;height:16px}
+.track::before{content:"";position:absolute;inset:7px 0;background:var(--line)}
+.track i{position:absolute;display:block}
+.span{top:5px;height:6px;border-radius:3px;background:var(--soft)}
+.rate{top:1px;width:4px;height:14px;margin-left:-2px;border-radius:2px;background:var(--new)}
+.even{top:-2px;height:20px;border-left:1px dashed var(--ink);opacity:.6}
+details{margin-top:12px}
+summary{cursor:pointer;padding:4px 0}
+#pods td.best{color:var(--new);font-weight:600}
+#pods th{white-space:normal}
+#pods tbody th{min-width:190px}
+@media (max-width:640px){#standings :is(th,td):is(:nth-child(2),:nth-child(3),:nth-child(7)){display:none} .board .bar{min-width:90px}}
+</style>
+</head>
+<body>
+<header><h1>Games to watch</h1><span id="sum" class="soft" role="status">Loading</span></header>
+<main>
+  <section id="league" hidden><h2>Leaderboard</h2><div class="board" id="standings"></div><p id="count" class="soft"></p>
+    <details><summary>Wins in each pod</summary><div class="board" id="pods"></div></details></section>
+  <section id="unusual" hidden><h2>Unusual games</h2><div class="games"></div></section>
+  <section id="others" hidden><h2>Other games</h2><div class="games"></div></section>
+</main>
+<script>
+{
+const $ = id => document.getElementById(id);
+let shown = '';
+
+function el(tag, kind, ...inside) {  // everything goes in as text, never as markup
+  const made = document.createElement(tag);
+  if (kind) made.className = kind;
+  made.append(...inside.filter(x => x !== null));
+  return made;
+}
+
+function link(to, text) {
+  const made = el('a', '', text);
+  made.href = to;
+  return made;
+}
+
+function state(game) {
+  if (game.state === 'waiting') return 'Not started';
+  if (game.state === 'playing') return `Turn cycle ${game.cycle}, still playing`;
+  return game.state === 'failed' ? 'Stopped' : `${game.over} Turn cycle ${game.cycle}`.replace(/^(.*wins)\. T/, '$1, t');
+}
+
+function tile(game) {
+  const rows = game.players.filter(p => 'life' in p).map((p, n) => el('tr', p.lost ? 'lost' : game.state === 'playing' && n === game.active ? 'active' : '',
+    el('th', '', p.name), el('td', '', String(p.turns)), el('td', '', String(p.life)), el('td', '', p.lost ? '–' : String(p.library))));
+  const heads = ['Player', 'Turns', 'Life', 'Library'].map(name => { const th = el('th', '', name); th.scope = 'col'; return th; });
+  return el('article', 'game',
+    el('div', 'top', el('h3', '', link(`/watch?game=${encodeURIComponent(game.game)}`, `Game ${game.seed}`)), el('span', game.state === 'failed' ? 'failed' : 'soft', state(game))),
+    game.odd.length ? el('ul', 'odd', ...game.odd.map(o => el('li', '', o.frame ? link(`/watch?game=${game.game}&at=${o.frame}`, o.text) : o.text))) : null,
+    rows.length ? el('table', '', el('thead', '', el('tr', '', ...heads)), el('tbody', '', ...rows)) : null);
+}
+
+const percent = share => share === null ? '–' : `${Math.round(100 * share)}%`;
+
+function grid(heads, rows) {
+  const top = heads.map(name => { const th = el('th', '', name); th.scope = 'col'; return th; });
+  return el('table', '', el('thead', '', el('tr', '', ...top)), el('tbody', '', ...rows));
+}
+
+function range(row, even) {  // where the true share probably is, the share so far, and what it would be if all were equal
+  const mark = (kind, left, width) => { const i = el('i', kind); i.style.left = `${100 * left}%`; if (width) i.style.width = `${100 * width}%`; return i; };
+  const track = el('div', 'track', row.rate === null ? null : mark('span', row.low, row.high - row.low), mark('even', even), row.rate === null ? null : mark('rate', row.rate));
+  track.title = row.rate === null ? 'No games yet' : `Probably between ${percent(row.low)} and ${percent(row.high)}`;
+  track.setAttribute('role', 'img');
+  track.setAttribute('aria-label', track.title);
+  return el('td', 'bar', track);
+}
+
+function rank(league) {
+  $('league').hidden = !league;
+  if (!league) return;
+  $('standings').replaceChildren(grid(['Deck', 'Style', 'Games', 'Wins', 'Win rate', 'Likely range', 'Usual win'],
+    league.standings.map((row, n) => el('tr', '', el('th', '', `${n + 1}. ${row.name}`), el('td', 'soft', row.style || '–'), el('td', '', String(row.games)),
+      el('td', '', String(row.wins)), el('td', '', percent(row.rate)), range(row, league.even), el('td', '', row.cycle === null ? '–' : `Cycle ${row.cycle.toFixed(1)}`)))));
+  $('count').textContent = `${league.games} ${league.games === 1 ? 'game' : 'games'}` + (league.since ? ` since ${league.since}` : '')
+    + (league.draws ? `, ${league.draws} drawn` : '') + (league.unfinished ? `. ${league.unfinished} more never finished and don't count` : '')
+    + `. The bar is where a deck's true win rate probably is, and it narrows as games are played. The dashed line is an even share, ${percent(league.even)}.`;
+  const decks = [...league.standings];
+  $('pods').replaceChildren(grid(['Pod', 'Games', ...decks.map(row => row.name)], league.pods.map(pod => {
+    const most = Math.max(...Object.values(pod.wins));
+    return el('tr', '', el('th', '', decks.filter(row => row.deck in pod.wins).map(row => row.name).join(', ')), el('td', '', String(pod.games)),
+      ...decks.map(({deck}) => el('td', most && pod.wins[deck] === most ? 'best' : '', deck in pod.wins ? String(pod.wins[deck]) : '')));
+  })));
+}
+
+function draw(said) {
+  rank(said.league);
+  const focus = document.activeElement.href, count = wanted => said.games.filter(wanted).length;
+  $('sum').textContent = [[count(g => g.replay), 'saved'], [count(g => g.state === 'playing'), 'playing'], [count(g => g.state === 'waiting'), 'not started'],
+    [said.ordinary, 'ordinary and not kept']].filter(([n]) => n).map(([n, what]) => `${n} ${what}`).join(', ')
+    + (said.typical ? `. A typical game lasts ${said.typical} turn cycles.` : '') || 'No games are saved yet';
+  for (const [id, games] of [['unusual', said.games.filter(g => g.odd.length)], ['others', said.games.filter(g => !g.odd.length)]]) {
+    $(id).hidden = !games.length;
+    $(id).lastElementChild.replaceChildren(...games.map(tile));
+  }
+  if (focus) [...document.links].find(a => a.href === focus)?.focus({preventScroll: true});
+}
+
+async function look() {
+  try {
+    const text = await (await fetch('/games')).text();
+    if (text !== shown) draw(JSON.parse(text));
+    shown = text;
+  } catch (problem) {
+    $('sum').textContent = 'The server has stopped';
+    shown = '';
+  }
+  setTimeout(look, 2000);
+}
+look();
+}
+</script>
+</body>
+</html>

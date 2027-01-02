@@ -2400,11 +2400,11 @@
    (declare (salience -2))
    (resolving (ability spell) (card swords-to-plowshares))
    (target (slot 1) (object ?t1&~nil))
-   (permanent (id ?t1) (controller ?o2-controller))
+   (permanent (id ?t1) (controller ?o1-controller))
    (target (slot 1) (object ?t1&~nil))
-   (permanent (id ?t1) (power ?o1-power))
+   (permanent (id ?t1) (power ?o2-power))
    =>
-   (if (> (max 0 ?o1-power) 0) then (assert (todo (action gain-life) (player ?o2-controller) (amount (max 0 ?o1-power))))))
+   (if (> (max 0 ?o2-power) 0) then (assert (todo (action gain-life) (player ?o1-controller) (amount (max 0 ?o2-power))))))
 
 ; === Temple of Mystery ===
 ; This land enters tapped.

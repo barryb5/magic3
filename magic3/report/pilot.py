@@ -21,11 +21,11 @@ def is_land(card):
 def keeps(hand, taken, lands=KEEP_LANDS):
     """A hand with this many lands and something else to play by turn 3 in their colors, or any hand after enough mulligans."""
     mine = [card for card in hand if is_land(card)]
-    early = any(not is_land(card) and card["manaValue"] <= 3 and _in_colors(card, mine) for card in hand)
+    early = any(not is_land(card) and card["manaValue"] <= 3 and in_colors(card, mine) for card in hand)
     return taken >= LAST_MULLIGAN or lands[0] <= len(mine) <= lands[1] and early
 
 
-def _in_colors(card, lands):
+def in_colors(card, lands):
     """Whether these lands make every color the front of this card costs. One that makes no mana can find any color."""
     cost = card["faces"][0]["manaCost"]
     makes = {color for land in lands for color in land["producedMana"] or "WUBRG"}

@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Watch the bots</title>
+<meta name="viewport" content="width=device-width">
+<link rel="icon" href="data:,">
+<style>
+:root{color-scheme:dark;--table:#1f3231;--rail:#152322;--board:#294240;--line:#3d5c59;--ink:#f1efe6;--soft:#a9bfba;--hot:#ff7a5c;--new:#ffd66b}
+*{box-sizing:border-box;min-width:0;min-height:0}
+html,body{height:100%}
+body{margin:0;background:var(--table);color:var(--ink);font:14px/1.4 "Segoe UI",system-ui,sans-serif;display:grid;grid-template-rows:auto minmax(0,1fr)}
+button,select,#home{font:inherit;color:inherit;background:var(--board);border:1px solid var(--line);border-radius:6px;min-height:36px;padding:0 12px;cursor:pointer}
+button:hover,select:hover,#home:hover{border-color:var(--soft)}
+:focus-visible{outline:2px solid var(--new);outline-offset:1px}
+header{background:var(--rail);display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 16px}
+#home{display:flex;align-items:center;text-decoration:none}
+h1{font-size:19px;font-weight:600;margin:0;flex:1 1 260px}
+#play{min-width:76px;background:var(--ink);color:#16211f;font-weight:600}
+#place{flex:1 1 100%;accent-color:var(--new);margin:0;height:20px}
+main{display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1fr) 290px;gap:8px;padding:8px}
+#boards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:minmax(0,1fr);gap:8px}
+.board{background:var(--board);border:2px solid transparent;border-radius:10px;padding:6px;display:grid;gap:4px;
+  grid-template-areas:"who who who curses curses" "creatures creatures creatures artifacts artifacts" "lands lands lands enchantments enchantments" "hand hand hand piles piles";
+  grid-template-rows:minmax(0,.62fr) repeat(3,minmax(0,1fr));grid-template-columns:repeat(5,minmax(0,1fr))}
+.board.active{border-color:var(--new)}
+.board.lost{opacity:.45}
+.who{grid-area:who;display:flex;align-items:baseline;align-content:flex-start;gap:0 12px;flex-wrap:wrap;overflow:hidden;padding:2px 4px}
+h2{font-size:16px;margin:0}
+.life{font-size:24px;font-weight:700;line-height:1}
+.up{color:#9be08a}.down{color:var(--hot)}
+.facts,.empty{color:var(--soft);font-size:13px}
+/* A zone's cards are as tall as it is. When they don't all fit side by side, each slot but the last narrows and the next card covers it. */
+.zone{container-type:size;position:relative;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.zone>i{position:absolute;inset:0;display:grid;place-items:center;text-align:center;font-style:normal;font-size:13px;color:var(--soft);opacity:.6;padding:4px}
+.cards{--h:min(100cqh - 6px,190px,(100cqw - 8px)*1.4);--w:calc(var(--h)/1.4);position:absolute;inset:3px;display:flex;align-items:center;gap:3px}
+.slot{flex:0 1 var(--w);min-width:9px}
+.slot.sideways{flex-basis:var(--h)}
+.slot:last-child{flex-shrink:0}
+.slot:hover,.slot:focus-within{z-index:1;position:relative}
+.piles{grid-area:piles;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.piles .zone{cursor:pointer}
+.piles .zone>i,.piles .card span{font-size:clamp(8px,18cqw,13px)}
+.piles .zone>i{padding:0}.piles .card span{padding:1px}
+.card{position:relative;width:var(--w);height:var(--h);min-height:0;padding:3px 5px;border-radius:5px;border:2px solid #0006;text-align:left;color:#1b1b1b;background:#cfcac0;font-size:12px;line-height:1.15;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between}
+.card b{font-weight:600;overflow-wrap:anywhere}
+.card span{display:flex;justify-content:space-between;gap:0 4px;flex-wrap:wrap}
+.card strong{margin-left:auto}
+.list{--w:74px;--h:104px;display:flex;flex-wrap:wrap;gap:5px}
+.W{background:#f4ecd0}.U{background:#a9d3ee}.B{background:#a79fae}.R{background:#f0a78f}.G{background:#a5cf9f}.many{background:#e6cf86}.land{background:#c0ad92}.back{background:#6d5a4b;color:#fff}
+.tapped{width:var(--h);height:var(--w);filter:brightness(.8)}
+.new{border-color:var(--new);box-shadow:0 0 0 1px var(--new)}
+.fight{border-color:var(--hot);box-shadow:0 0 0 1px var(--hot)}
+.pic{padding:0;background:#111}
+.pic img{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover}
+.pic.tapped img{width:var(--w);height:var(--h);max-width:none;margin:-2px;transform-origin:0 0;transform:translateX(var(--h)) rotate(90deg)}
+.pic span{position:absolute;inset:auto 0 0 0;background:#111d;color:#fff;padding:1px 4px}
+#stack .pic{padding:4px 6px 4px 54px;min-height:62px;color:var(--ink);background:var(--board)}
+#stack .pic img{width:46px;height:auto}
+#stack .pic span{position:static;background:none;padding:0}
+#card>img{display:block;width:100%;max-width:244px;border-radius:12px;margin:6px 0}
+aside{display:grid;grid-template-rows:minmax(0,auto) minmax(90px,1fr) minmax(0,auto);gap:8px}
+aside section{background:var(--rail);border-radius:10px;padding:10px 12px;overflow-y:auto}
+h3{font-size:14px;margin:0 0 4px}
+#stack .card{width:100%;height:auto;margin-top:4px}
+#log p{margin:0 0 4px}
+#log .now{color:var(--new)}
+#log .old{color:var(--soft)}
+#card{max-height:56vh}
+#card p{white-space:pre-wrap;margin:6px 0}
+@media(max-width:900px){body{display:block}header{position:sticky;top:0;z-index:2}main,#boards{grid-template-rows:none;grid-template-columns:minmax(0,1fr);grid-auto-rows:auto}.board{height:520px}aside{grid-template-rows:auto;order:-1}#log{height:170px}#card{max-height:none}}
+</style>
+</head>
+<body>
+<header>
+  <a id="home" href="/">Home</a>
+  <h1 id="now" aria-live="off">Waiting for the first turn</h1>
+  <button id="play">Pause</button>
+  <button id="back" title="Left arrow">Back</button>
+  <button id="next" title="Right arrow">Step</button>
+  <button id="turn" title="N">Next turn</button>
+  <label>Speed <select id="speed"><option value=".5">Slow</option><option value="1" selected>Normal</option><option value="3">Fast</option><option value="10">Very fast</option></select></label>
+  <button id="hands" aria-pressed="true">Hide hands</button>
+  <input id="place" type="range" min="0" max="0" value="0" aria-label="Place in the game">
+</header>
+<main>
+  <div id="boards"></div>
+  <aside>
+    <section id="stack"></section>
+    <section id="log"></section>
+    <section id="card"><h3>Card</h3><p class="empty">Click a card to read it.</p></section>
+  </aside>
+</main>
+<script>
+{
+const about = new URLSearchParams(location.search), game = about.get('game') || '1';
+const SIZE = 25, KEEP = 8, $ = id => document.getElementById(id);
+const parts = new Map();  // number -> the frames of that part, the most recently used last
+const noPicture = new Set();  // addresses that didn't load, as when offline
+let pictures = {cards: {}, tokens: []}, at = -1, total = 0, turns = [], names = [], over = null, playing = true, showHands = true, timer = 0, asked = 0;
+
+// Everything from the server goes in as text, never as markup.
+function el(tag, kind, ...inside) {
+  const made = document.createElement(tag);
+  if (kind) made.className = kind;
+  made.append(...inside.filter(x => x !== null && x !== undefined && x !== ''));
+  return made;
+}
+
+async function part(n) {
+  let frames = parts.get(n);
+  if (!frames || frames.length < SIZE && n * SIZE + frames.length < total || n * SIZE >= total) {
+    const reply = await fetch(`/frames?game=${game}&from=${n * SIZE}&count=${SIZE}`);
+    if (!reply.ok) throw new Error(reply.status);
+    const said = await reply.json();
+    ({total, turns, over} = said);
+    document.title = `Game ${said.seed}`;
+    names = said.players;
+    frames = said.frames;
+  }
+  parts.delete(n);
+  parts.set(n, frames);
+  if (parts.size > KEEP) parts.delete(parts.keys().next().value);
+  return frames;
+}
+const frame = async i => i < 0 ? undefined : (await part(Math.floor(i / SIZE)))[i % SIZE];
+
+async function refresh() {  // how far the game has got, without the frames
+  const reply = await fetch(`/frames?game=${game}&from=0&count=0`);
+  if (!reply.ok) throw new Error(reply.status);
+  const said = await reply.json();
+  ({total, turns, over} = said);
+  names = said.players;
+}
+
+// Shows a frame. False if there is no such frame yet, or if another was asked for meanwhile.
+async function show(i) {
+  const mine = ++asked;
+  const wanted = await frame(i), before = await frame(i - 1), told = [];
+  if (!wanted || mine !== asked) return false;
+  for (let k = Math.max(0, i - 30); k <= i; k++) {
+    const f = await frame(k);
+    if (f) told.push(...f.lines.map(line => [line, k === i ? 'now' : 'old']));
+  }
+  if (mine !== asked) return false;
+  at = i;
+  draw(wanted.view, before && before.view, told);
+  return wanted;
+}
+
+const STEPS = {'main-1': 'first main phase', 'main-2': 'second main phase', setup: 'opening hands'};
+function draw(view, before, told) {
+  const step = STEPS[view.step] || view.step.replaceAll('-', ' '), done = over && at === total - 1;
+  const when = view.turn ? `Turn cycle ${view.cycle}: ${names[view.active]}’s turn ${view.turns[view.active]}, ${step}` : 'Opening hands';
+  $('now').textContent = done ? `${over} (turn cycle ${view.cycle})` : when;
+  $('place').max = Math.max(0, total - 1);
+  $('place').value = at;
+  $('place').setAttribute('aria-valuetext', when);
+  const seen = new Set(before ? before.battlefield.map(c => c.id) : view.battlefield.map(c => c.id));
+  const fights = new Map();
+  for (const f of view.combat) {
+    fights.set(f.attacker.id, '→ ' + (f.attacked ? f.attacked.name : names[f.player]));
+    for (const b of f.blockers) fights.set(b.id, 'blocks ' + f.attacker.name);
+  }
+  $('boards').replaceChildren(...view.players.map(p => board(view, before, p, seen, fights)));
+  $('stack').replaceChildren(el('h3', '', 'Stack'), ...(view.stack.length ? [...view.stack].reverse().map(item => {
+    const aims = item.targets.map(t => 'player' in t ? names[t.player] : t.name || 'something unseen').join(', ');
+    return tile(item, '', names[item.controller] + (aims ? ` → ${aims}` : ''), false, true);
+  }) : [el('span', 'empty', 'Empty')]));
+  $('log').replaceChildren(el('h3', '', 'What happened'), ...told.map(([line, kind]) => el('p', kind, line)));
+  $('log').scrollTop = $('log').scrollHeight;
+}
+
+function board(view, before, p, seen, fights) {
+  const was = before ? before.players[p.id].life : p.life, change = p.life - was;
+  const extra = ['poison', 'experience', 'rad', 'speed'].filter(k => p[k]).map(k => `${p[k]} ${k}`);
+  extra.push(...p.commander_damage.map(d => `${d.damage} from ${d.commander}`));
+  if (view.monarch === p.id) extra.push('monarch');
+  if (view.initiative === p.id) extra.push('initiative');
+  if (p.mana.length) extra.push('mana ' + p.mana.join(''));
+  const head = el('div', 'who', el('h2', '', names[p.id]), el('span', 'life', String(p.life)),
+    change ? el('b', change > 0 ? 'up' : 'down', (change > 0 ? '+' : '') + change) : null,
+    el('span', 'facts', [`${view.turns[p.id]} ${view.turns[p.id] === 1 ? 'turn' : 'turns'} taken`, `${p.hand} in hand`, `${p.library} in library`, ...extra].join(', ')));
+  const kind = 'board' + (view.active === p.id && view.turn ? ' active' : '') + (p.lost ? ' lost' : '');
+  if (p.lost) return el('section', kind, head, el('p', 'empty', 'Out of the game'));
+
+  // A curse lies by the player it is on. Everything else lies with whoever controls it, in the first of these zones that fits.
+  const curse = c => c.attached_to && 'player' in c.attached_to;
+  const zones = {creatures: [], lands: [], artifacts: [], enchantments: [], curses: []};
+  for (const c of view.battlefield) {
+    if (curse(c) ? c.attached_to.player !== p.id : c.controller !== p.id) continue;
+    zones[curse(c) ? 'curses' : 'power' in c ? 'creatures' : c.type.includes('Land') ? 'lands' : c.type.includes('Artifact') ? 'artifacts'
+      : c.type.includes('Enchantment') ? 'enchantments' : 'creatures'].push(c);  // planeswalkers and battles stand with the creatures
+  }
+  const put = c => tile(c, (seen.has(c.id) ? '' : ' new') + (fights.has(c.id) ? ' fight' : ''),
+    fights.get(c.id) || (c.haste_from || c.sick && c.keywords.includes('haste') ? 'haste' : c.sick ? 'just arrived' : ''));
+  const lands = new Map();  // the same ones share a picture
+  for (const c of zones.lands) {
+    const key = JSON.stringify([c.name, c.tapped, c.counters, c.attached_to || 0, seen.has(c.id)]);
+    lands.set(key, [...lands.get(key) || [], c]);
+  }
+  const top = (area, title, cards) => {
+    const made = zone(area, cards.length ? '' : title, cards.length ? [tile(cards.at(-1), '', `${title} ${cards.length}`, true)] : []);
+    made.onclick = () => list(`${names[p.id]}: ${title.toLowerCase()}, ${cards.length}`, cards);
+    return made;
+  };
+  return el('section', kind, head,
+    zone('curses', 'Curses', zones.curses.map(put)),
+    zone('creatures', 'Creatures', zones.creatures.map(put)),
+    zone('artifacts', 'Artifacts', zones.artifacts.map(put)),
+    zone('lands', 'Lands', [...lands.values()].map(same => tile(same[0], seen.has(same[0].id) ? '' : ' new', same.length > 1 ? `× ${same.length}` : ''))),
+    zone('enchantments', 'Enchantments', zones.enchantments.map(put)),
+    zone('hand', showHands ? 'Hand' : `Hand: ${p.hand}`, showHands ? view.hands[p.id].map(c => tile(c, '', '', true)) : []),
+    el('div', 'piles', top('', 'Graveyard', p.graveyard), top('', 'Exile', view.exile.filter(c => c.owner === p.id)),
+      zone('', 'Command zone', p.command.map(c => tile(c, '', '')))));
+}
+
+// Its name shows while it is empty, and is always there for a screen reader.
+function zone(area, title, tiles) {
+  const made = el('div', 'zone', tiles.length ? null : el('i', '', title),
+    tiles.length ? el('div', 'cards', ...tiles.map(t => el('div', 'slot' + (t.classList.contains('tapped') ? ' sideways' : ''), t))) : null);
+  if (area) made.style.gridArea = area;
+  made.setAttribute('role', 'group');
+  if (title) made.setAttribute('aria-label', title);
+  return made;
+}
+
+function colour(card) {
+  if (card.face_down) return 'back';
+  if ((card.type || '').includes('Land') && !('power' in card)) return 'land';
+  const found = card.colors || [...new Set((card.cost || '').match(/[WUBRG]/g) || [])];
+  return found.length > 1 ? 'many' : found[0] || '';
+}
+
+// Where the picture of a card is, or ''. Tokens can share a name, so the nearest in color, then in size, is used.
+function address(card) {
+  const name = (card.name || '').replace(/'s ability$/, '');
+  const near = t => 2 * ([...t.colors].sort().join() === [...card.colors].sort().join()) + (t.size === (card.printed_size || ''));
+  const token = card.token && pictures.tokens.filter(t => t.name === name).sort((a, b) => near(b) - near(a))[0];
+  return token ? token.picture : pictures.cards[name] || '';
+}
+
+// The picture of a card, or null. `failed` is called if it doesn't load.
+function picture(card, size, failed) {
+  const url = address(card).replace('{size}', size);
+  if (!url || noPicture.has(url)) return null;
+  const img = el('img');
+  img.referrerPolicy = 'no-referrer';
+  img.decoding = 'sync';  // so that a card already seen doesn't blink at every step
+  img.alt = card.name;
+  img.onerror = () => { noPicture.add(url); failed(img); };
+  img.src = url;
+  return img;
+}
+
+function tile(card, more, note, small, inStack) {
+  const name = card.name || (card.beneath ? card.beneath.name : 'Face-down card');
+  const counters = Object.entries(card.counters || {}).map(([k, n]) => `${n} ${k}`);
+  const on = card.attached_to && !('player' in card.attached_to) ? 'on ' + card.attached_to.name : '';
+  const notes = [note, on, ...counters, card.damage ? `${card.damage} damage` : ''].filter(Boolean).join(', ');
+  const size = 'power' in card && 'toughness' in card && !small ? `${card.power}/${card.toughness}` : '';
+  const words = notes || size ? el('span', '', notes, size ? el('strong', '', size) : null) : null;
+  const made = el('button', `card ${colour(card)}${card.tapped ? ' tapped' : ''}${more}`, el('b', '', name), words);
+  const img = card.face_down ? null : picture(card, 'normal', img => { img.replaceWith(inStack ? '' : el('b', '', name)); made.classList.remove('pic'); });
+  if (img) {
+    made.classList.add('pic');
+    if (inStack) made.prepend(img); else made.firstChild.replaceWith(img);
+    made.title = name;
+  }
+  made.onclick = () => read(card);
+  if (card.tapped) made.title = `${name} (tapped)`;
+  return made;
+}
+
+function list(title, cards) {
+  $('card').replaceChildren(el('h3', '', title), el('div', 'list', ...[...cards].reverse().map(c => tile(c, '', '', true))));
+}
+
+function read(card) {
+  const sides = [card, card.beneath, card.other_side].filter(Boolean);
+  $('card').replaceChildren(...sides.flatMap(side => [
+    el('h3', '', [side.name || 'Face-down card', side.cost].filter(Boolean).join('  ')),
+    el('span', 'facts', [side.type, 'power' in side ? `${side.power}/${side.toughness}` : ''].filter(Boolean).join('  ')),
+    side.face_down && side !== card.beneath ? null : picture(side, 'normal', img => img.remove()),
+    el('p', '', side.text || ''),
+    side.attached_to && 'player' in side.attached_to ? el('p', 'facts', `On ${names[side.attached_to.player]}, from ${names[side.controller]}.`) : null,
+    side.sick ? el('p', 'facts', side.haste_from ? `Arrived since its controller's turn began, but has haste from ${side.haste_from.join(' and ')}.`
+      : side.keywords.includes('haste') ? '' : "Can't attack or use {T} abilities yet: its controller hasn't had it since their turn began.") : null,
+    side.keywords && side.keywords.length ? el('p', 'facts', 'Has now: ' + side.keywords.join(', ')) : null].filter(Boolean)));
+}
+
+function set(play) {
+  playing = play;
+  $('play').textContent = play ? 'Pause' : 'Play';
+  clearTimeout(timer);
+  if (play) tick();
+}
+
+async function tick() {
+  let wait = 500;  // the game hasn't got that far yet
+  try {
+    if (over && at >= total - 1) return set(false);
+    const shown = await show(at + 1);
+    if (shown) wait = (shown.lines.length ? 1100 + 350 * Math.min(shown.lines.length, 6) : 200) / $('speed').value;
+    else if (at < 0 || at >= total - 1) await refresh();
+  } catch (problem) {
+    $('now').textContent = lost(problem);
+    wait = 3000;
+  }
+  clearTimeout(timer);
+  if (playing) timer = setTimeout(tick, wait);
+}
+
+async function go(i) {
+  set(false);
+  try {
+    await show(Math.min(Math.max(i, 0), Math.max(total - 1, 0)));
+  } catch (problem) {
+    $('now').textContent = lost(problem);
+  }
+}
+const lost = problem => problem.message === '404' ? 'This game was ordinary, so it wasn’t kept' : 'The server has stopped';
+async function nextTurn() {
+  const resume = playing, found = turns.find(([, first]) => first > at);
+  await go(found ? found[1] : total - 1);
+  if (resume) set(true);
+}
+
+$('play').onclick = () => { if (!playing && over && at >= total - 1) at = -1; set(!playing); };
+$('back').onclick = () => go(at - 1);
+$('next').onclick = () => go(at + 1);
+$('turn').onclick = nextTurn;
+$('place').oninput = () => go(+$('place').value);
+$('hands').onclick = () => {
+  showHands = !showHands;
+  $('hands').textContent = showHands ? 'Hide hands' : 'Show hands';
+  $('hands').setAttribute('aria-pressed', showHands);
+  if (at >= 0) show(at);
+};
+document.onkeydown = e => {
+  if (e.target.matches('select, input') || e.ctrlKey || e.metaKey || e.altKey) return;
+  const act = {ArrowLeft: 'back', ArrowRight: 'next', n: 'turn'}[e.key];
+  if (act) { $(act).click(); e.preventDefault(); }
+  else if (e.key === ' ' && !e.target.matches('button')) { $('play').click(); e.preventDefault(); }
+};
+fetch(`/pictures?game=${game}`).then(r => r.json()).then(found => { pictures = found; }).catch(() => {}).then(async () => {
+  if (!about.has('at')) return tick();
+  await refresh().catch(() => {});  // a link to a moment stops there
+  go(+about.get('at'));
+});
+}
+</script>
+</body>
+</html>

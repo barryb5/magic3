@@ -42,6 +42,7 @@ MEANINGS = [(re.compile(pattern, re.I), text) for pattern, text in {
     r"Soulshift (\d+)": "When ~ dies, you may return target Spirit card with mana value {1} or less from your graveyard to your hand.",
     rf"Spectacle ({MANA})": "If an opponent lost life this turn, you may pay {1} rather than pay ~'s mana cost.",
     rf"Surge ({MANA})": "If you've cast a spell this turn, you may pay {1} rather than pay ~'s mana cost.",
+    rf"Freerunning ({MANA})": "If you dealt combat damage to a player this turn with an Assassin or commander, you may pay {1} rather than pay ~'s mana cost.",
     r"Undaunted": "~ costs {1} less to cast for each opponent you have.",
 }.items()]
 # Those with no number or cost, which something can be given: "creatures you control have undying".

@@ -1,14 +1,21 @@
 """Turn structure: extra and skipped turns, extra phases, limits and durations."""
+import random
 import unittest
+from collections import Counter
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from tests.test_engine import keep_all, new_game, pick, put, run, names, deck, CARDS
 from magic3.engine.game import Game
+from magic3.engine import announce
 from magic3.engine.mana import plan_payment
 
 
 class TurnOrderTest(unittest.TestCase):
     def play_turns(self, count, plan=None, players=3):
-        """Who took each turn, with nobody acting. `plan` maps a turn number to lines carried out during it."""
+        """Who took each turn, with nobody acting. `plan` maps a turn number to lines carried out during it.
+        `self.counts` becomes the turn cycle of each, and how many turns that player has now taken."""
+        self.counts = []
         game, plan, order, turn = new_game(players=players), dict(plan or {}), [], 0
         game.start()
         keep_all(game)
@@ -16,6 +23,7 @@ class TurnOrderTest(unittest.TestCase):
             if game.state.turn != turn:
                 turn = game.state.turn
                 order.append((game.state.active - self.first) % players if order else 0)
+                self.counts.append((game.state.cycle, game.state.players[game.state.active].turns))
                 if len(order) == 1:
                     self.first = game.state.active
                 for line in plan.pop(turn, []):
@@ -31,6 +39,16 @@ class TurnOrderTest(unittest.TestCase):
 
     def test_a_skipped_turn_is_passed_over_once(self):
         self.assertEqual(self.play_turns(5, {1: [{"action": "skip", "player": 1, "step": "turn"}]}), [0, 2, 0, 1, 2])
+        self.assertEqual(self.counts, [(1, 1), (1, 1), (2, 2), (2, 1), (2, 2)])
+
+    def test_an_extra_turn_is_in_the_same_cycle(self):
+        extra = [{"action": "extra-turn", "player": 0}, {"action": "extra-turn", "player": 2}]
+        self.play_turns(6, {1: extra})
+        self.assertEqual(self.counts, [(1, 1), (1, 1), (1, 2), (1, 1), (1, 2), (2, 3)])
+
+    def test_cycles_are_counted_once_the_first_player_has_left(self):
+        order = self.play_turns(6, {2: [{"action": "lose-game", "player": 0, "reason": "test"}]})
+        self.assertEqual((order, [cycle for cycle, _ in self.counts]), ([0, 1, 2, 1, 2, 1], [1, 1, 1, 2, 2, 3]))
 
     def test_a_player_who_has_left_takes_no_extra_turn(self):
         lines = [{"action": "extra-turn", "player": 1}, {"action": "lose-game", "player": 1, "reason": "test"}]
@@ -192,6 +210,133 @@ class FilterManaTest(unittest.TestCase):
     def test_filter_land_is_left_alone_when_not_needed(self):
         plan = self.plan(["W"], self.SKY, self.PLAIN)
         self.assertEqual([s["ability"]["object"] for s in plan["steps"]], [1])
+
+
+class PaymentShortcutTest(unittest.TestCase):
+    """What is answered without searching for a plan, or from a plan made before."""
+    def test_counting_the_mana_first_never_changes_the_plan(self):
+        kinds = [[{"adds": [["W"]]}], [{"adds": [["W"], ["U"]]}], [{"adds": [["C", "C"]]}], [{"adds": [["G"]]}, {"adds": [["W", "U"]]}],
+                 FilterManaTest.SKY, FilterManaTest.GROVE]
+        found = Counter()
+        for seed in range(600):
+            r = random.Random(seed)
+            cost = r.choices(["0", "1", "2", "W", "U", "C", "2/W", "G/U", "X"], [1, 4, 4, 4, 4, 1, 3, 3, .3], k=r.randint(0, 4))
+            sources, pool = r.choices(kinds, k=r.randint(0, 4)), r.choices("WUG", k=r.choice([0, 0, 1, 2]))
+            quick = FilterManaTest().plan(cost, *sources, pool=pool)
+            with patch("magic3.engine.mana.too_little", return_value=False):
+                self.assertEqual(quick, FilterManaTest().plan(cost, *sources, pool=pool), seed)
+            found[quick is not None] += 1
+        self.assertGreater(min(found[True], found[False]), 100)
+
+    def test_a_plan_is_not_used_again_for_other_mana(self):
+        game = SimpleNamespace(plans={})
+        elf = {"object": 1, "only-ability": ["any", "Elf"], "adds": [["G"]]}
+        goblin = {"object": 1, "only-ability": ["any", "Goblin"], "adds": [["R"]]}
+        other = {"object": 2, "adds": [["G"]]}
+
+        def plan(pool, *abilities):
+            return announce._plan(game, ["G"], pool, {a["object"]: [a] for a in abilities})
+        self.assertIs(plan([], elf)["steps"][0]["ability"], elf)  # the same land, whose mana depends on what it is for
+        self.assertIsNone(plan([], goblin))
+        self.assertIs(plan([], other)["steps"][0]["ability"], other)
+        self.assertEqual(plan(["G"], other), {"steps": [], "spend": ["G"]})
+        self.assertIsNone(plan(["R"]))
+        self.assertIs(plan([], elf)["steps"][0]["ability"], elf)
+
+
+class PassedAgainTest(unittest.TestCase):
+    """A player who passed gets the same answer when asked again, without rules being asked, if nothing has changed but the step."""
+    STEPS = ("upkeep", "begin-combat", "end-combat", "end")
+    ONLY = "(defrule only ?a <- (action (action mana) (player ?c)) (not (turn {})) => (retract ?a))"
+
+    def start(self, rules=""):
+        self.game = new_game(rules)
+        self.game.state.turn, self.game.state.steps = 1, list(self.STEPS)
+        for player in (0, 1):
+            put(self.game, player, "forest")
+            put(self.game, player, "flash-cat", "hand")
+
+    def play(self):
+        """What each player is offered in each step as both only pass, and how often it was worked out."""
+        offered = {}
+        with patch.object(announce, "possible", wraps=announce.possible) as asked:
+            steps = self.game._play_steps()
+            decision = next(steps, None)
+            while decision:
+                mana = {o.data["object"] for o in decision.options if o.data["action"] == "mana"}
+                self.assertEqual(set(self.game.sources), mana)
+                offered[self.game.state.step, decision.player] = [o.label for o in decision.options[1:]]
+                try:
+                    decision = steps.send(0)
+                except StopIteration:
+                    break
+        return offered, asked.call_count
+
+    def test_nothing_is_asked_again_after_mere_passes(self):
+        self.start()
+        offered, asked = self.play()
+        self.assertEqual(len(offered), 8)
+        self.assertEqual({tuple(labels) for labels in offered.values()}, {("Tap Forest for {G}", "Cast Flash Cat {G}")})
+        self.assertEqual(asked, 2)
+
+    def test_a_rule_that_names_a_step_is_asked_again_in_it(self):
+        self.start(self.ONLY.format("(step end-combat|end)"))
+        offered, asked = self.play()
+        self.assertEqual([step for (step, player), labels in offered.items() if labels and player == 1], ["end-combat", "end"])
+        self.assertEqual(asked, 4)
+
+    def test_a_rule_about_a_step_of_your_own_turn_matters_only_to_the_active_player(self):
+        self.start(self.ONLY.format("(active ?c) (step end-combat)"))
+        active = self.game.state.active
+        offered, asked = self.play()
+        self.assertEqual([key for key, labels in offered.items() if labels], [("end-combat", active)])
+        self.assertEqual(asked, 4)  # the active player's answer changes twice
+
+    def test_a_rule_about_another_players_step_matters_to_them(self):
+        self.start(self.ONLY.format("(active ~?c) (step end-combat)"))
+        offered, _ = self.play()
+        self.assertEqual([key for key, labels in offered.items() if labels], [("end-combat", 1 - self.game.state.active)])
+
+    def test_a_rule_that_counts_steps_is_always_asked(self):
+        self.start(self.ONLY.format("(nth 2)"))
+        self.game.state.steps = ["upkeep", "upkeep"]
+        offered, _ = self.play()
+        self.assertTrue(offered["upkeep", 0] and offered["upkeep", 1])
+
+    def test_106_4_mana_that_is_lost_as_the_step_ends(self):
+        self.start()
+        for obj in self.game.state.permanents():
+            obj.tapped = True
+        self.game.state.players[1].pool = ["G"]
+        offered, _ = self.play()
+        self.assertEqual([key for key, labels in offered.items() if labels], [("upkeep", 1)])
+
+    def test_601_3_sorcery_timing_comes_with_the_main_phase(self):
+        self.start()
+        active = self.game.state.active
+        self.game.state.steps = ["upkeep", "main-1", "begin-combat"]
+        offered, _ = self.play()
+        self.assertEqual([key for key, labels in offered.items() if "Cast Boss {G}" in labels], [("main-1", active)])
+
+    def test_a_card_swapped_for_another_counts_though_the_picture_is_the_same(self):
+        """As many cards in hand and library as before, which is all that rules see of them."""
+        self.start()
+        hand = self.game.state.zone("hand", 1)
+        idol = put(self.game, 1, "idol", "library")
+        run(self.game.priority())
+        before = self.game.board.versions(but="turn")
+        run(self.game.carry_out([{"action": "move", "object": hand[0], "to": "library"}, {"action": "move", "object": idol.id, "to": "hand"}]))
+        self.assertEqual(self.game.board.versions(but="turn"), before)
+        asked = run(self.game.priority())[0]
+        self.assertEqual({d.player: [o.label for o in d.options if "Cast" in o.label] for d in asked}, {0: ["Cast Flash Cat {G}"], 1: []})
+
+    def test_an_offer_that_changes_the_next_one_is_not_repeated(self):
+        """Being offered a spell lets the second player cast anything as though it had flash from then on."""
+        self.start("(defrule seen (action (action cast) (player 1)) => (assert (note (name seen))))"
+                   "(defrule free (choosing (player 1)) (note (name seen)) (not (action)) => (assert (allowance (player 1) (what flash) (amount 1))))")
+        offered, asked = self.play()  # each has a commander to cast
+        self.assertEqual([key for key, labels in offered.items() if "Cast Boss {G}" in labels], [("begin-combat", 1), ("end-combat", 1), ("end", 1)])
+        self.assertEqual(asked, 4)  # the note is news to the first player too
 
 
 if __name__ == "__main__":

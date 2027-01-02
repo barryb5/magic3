@@ -40,7 +40,8 @@ def show(deck, s, turns, keep_lands, bots=False):
     yield f"Percentages of games are within about {98 / s['games'] ** 0.5:.1f} points."  # 95% of the time
 
     yield f"All four seats are played by {deck.get('playstyle', 'value')} bots, with this deck." if bots else "The other three seats only play lands."
-    yield f"Hands kept: {keep_lands[0]} to {keep_lands[1]} lands, with something else that costs 3 or less in their colors."
+    own = " A playstyle may be choosier." if bots else ""
+    yield f"Hands kept: {keep_lands[0]} to {keep_lands[1]} lands, with something else that costs 3 or less in their colors.{own}"
     yield f"\nLands played by the end of turn {turns} (from hand)"
     yield from (f"  {n:>2}  {percent(share)}  {'#' * round(share * 50)}" for n, share in s["lands_played"].items())
 

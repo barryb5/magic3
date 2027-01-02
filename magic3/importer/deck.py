@@ -42,6 +42,18 @@ def build_deck(decklist, raw_cards, suggest):
     }
 
 
+def find_tokens(raw_cards, fetch):
+    """The tokens that these cards make, for their pictures. The rules don't need them. fetch(identifiers) gets cards from Scryfall."""
+    ids = dict.fromkeys(part["id"] for raw in raw_cards if raw for part in raw.get("all_parts", []) if part["component"] == "token")
+    found = {}
+    for raw in fetch([{"id": id} for id in ids]) if ids else []:
+        for side, face in zip(("front", "back"), raw.get("card_faces", [raw]) if raw else []):
+            token = {"name": face["name"], "scryfallId": raw["id"], "side": side, "colors": face.get("colors", raw.get("colors", [])),
+                     **{size: face[size] for size in ("power", "toughness") if size in face}}
+            found.setdefault((token["name"], *token["colors"], token.get("power"), token.get("toughness")), token)
+    return list(found.values())
+
+
 @functools.lru_cache(None)
 def card_key(name):
     ascii_name = unicodedata.normalize("NFKD", name.replace("'", "")).encode("ascii", "ignore").decode()

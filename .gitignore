@@ -227,6 +227,9 @@ __marimo__/
 # Consistency reports: python3 -m magic3.report writes them again from a deck and a seed
 /reports/
 
+# Games that were saved because something odd happened: python -m magic3.server --watch shows them
+/replays/
+
 # Claude Code: personal settings and worktrees
 .claude/settings.local.json
 .claude/worktrees/

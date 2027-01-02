@@ -139,7 +139,7 @@ class Client:
         lines = []
         for event in events:
             if event["turn"] != self.now[0] and event["action"] == "begin-step":
-                lines.append(f"\n--- Turn {event['turn']}: {self.who(event['player'])} ---")
+                lines.append(f"\n--- Turn cycle {event['cycle']}: {_whose(self.who(event['player']))} turn {event['taken']} ---")
             self.now = event["turn"], event["step"]
             if sentence := self.sentence(event):
                 lines.append("  " + sentence[0].upper() + sentence[1:])
@@ -162,7 +162,7 @@ class Client:
         if action == "enter-battlefield" or action == "move":
             where = [self._place(event[end], player, end == "to") for end in ("from", "to") if end in event]
             if action == "enter-battlefield":
-                return f"{thing} enters under {_whose(self.who(player))} control" + f", from {where[0]}" * (len(where) == 2) + "."
+                return f"{thing} enters under {_whose(self.who(player))} control" + (f", from {where[0]}" if len(where) == 2 else "") + "."
             return f"{_card(event['object'])} goes from {where[0]} to {where[1]}."
         if action in PLAIN:
             return PLAIN[action].format(
@@ -173,13 +173,14 @@ class Client:
     def _place(self, zone, player, again):
         if zone in ZONES:
             return ZONES[zone]
-        return ("your" if player == self.me else "their" if again else f"player {player}'s") + f" {zone}"
+        return ("your" if player == self.me else "their" if again else _whose(self.who(player))) + f" {zone}"
 
     # --- The table ---
 
     def show_table(self, view):
-        turn = f"Turn {view['turn']}, {view['step']}. " if view["turn"] else ""
-        lines = ["", f"=== {turn}It is {_whose(self.who(view['active']))} turn. ==="]
+        when = f"Turn cycle {view['cycle']}, {_whose(self.who(view['active']))} turn {view['turns'][view['active']]}, {view['step']}." \
+            if view["turn"] else "The game hasn't begun."
+        lines = ["", f"=== {when} ==="]
         for player in view["players"]:
             lines += self._player(view, player)
         if view["exile"]:

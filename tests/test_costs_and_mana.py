@@ -1,4 +1,9 @@
 """Costs that several cards share, what mana abilities do besides, and spells that depend on how they were paid for."""
+import unittest
+from unittest.mock import patch
+
+from magic3.engine import announce
+from magic3.engine.mana import plan_payment
 from tests.test_engine import card, names, run
 from tests.test_parser import parse
 from tests.test_shared_wordings import SharedCase
@@ -265,6 +270,22 @@ class SacrificedCreatureTest(CostCase):
         self.assertEqual([o.label for d in asked if d.kind == "search" for o in d.options], ["Three", "Find nothing"])
         self.assertEqual((names(self.game, "battlefield"), names(self.game, "exile")), (["three"], ["tester"]))
 
+    def test_targets_and_what_to_sacrifice_are_asked_for_once_and_only_if_it_can_be_paid(self):
+        self.new(self.COST + "Exile target artifact.")
+        self.put("tester", zone="hand")
+        with patch("magic3.engine.announce.candidates", wraps=announce.candidates) as asked:
+            idol = self.put("idol", 1)
+            self.assertEqual(self.options("G"), [])  # nothing to sacrifice
+            self.put("small")
+            self.assertEqual(self.options("G"), ["Cast Tester {G} with tester-1-cost"])
+            self.assertEqual([len(call.args[1]) for call in asked.call_args_list], [2, 2])
+            self.game.state.move(idol, "exile")
+            self.assertEqual(self.options("G"), [])  # nothing to exile
+            self.put("idol", 1)
+            asked.reset_mock()
+            self.assertEqual(self.options(), [])
+            asked.assert_not_called()
+
     def test_nothing_was_sacrificed(self):
         self.assertTrue(parse("You draw cards equal to the sacrificed creature's power.", "Sorcery").problems)
 
@@ -294,3 +315,117 @@ class AsItWasCastTest(CostCase):
         self.pool("G")
         run(self.game.priority(), "Cast Tester (foretold)", "Pass", "Pass")
         self.assertEqual((len(self.hand()), self.life()), (4, 48))
+
+
+class PlentyOfManaTest(unittest.TestCase):
+    """Something that makes mana again and again can leave hundreds unspent."""
+
+    def test_most_of_it_is_of_no_use(self):
+        plan = plan_payment(["1", "G"], ["R"] * 3_000 + ["G"], {})
+        self.assertEqual(sorted(plan["spend"]), ["G", "R"])
+        self.assertIsNone(plan_payment(["1", "W"], ["R"] * 3_000, {}))
+
+    def test_most_of_it_is_spent(self):
+        self.assertEqual(len(plan_payment(["2900", "G"], ["R"] * 3_000 + ["G"], {})["spend"]), 2_901)
+
+
+class KeptPlansTest(CostCase):
+    """Ways to pay are kept until the player has other sources of mana. These are the times they must be found again."""
+    PAIN = "{T}: Add {C}.\n{T}: Add {W}. This land deals 1 damage to you."
+    TEMPLE = "{T}: Add {C}{C}. Spend this mana only to cast creature spells."
+
+    def start(self, *lands, costs=("{W}", "{2}"), **cards):
+        """A game with these lands, and a Tester of each of these costs in hand."""
+        spells = {f"spell-{n}": card(f"Spell {n}", "Sorcery", cost, "Draw a card.") for n, cost in enumerate(costs)}
+        self.new_game(plains=card("Plains", "Land", supertypes=["Basic"], subtypes=["Plains"]), pain=card("Pain", "Land", None, self.PAIN),
+                      temple=card("Temple", "Land", None, self.TEMPLE), moon=card("Moon", "Enchantment", "{2}{R}", "Nonbasic lands are Mountains."),
+                      tower=card("Tower", "Creature", "{1}", "{1}, {T}: Draw a card.", pt=(1, 1)),
+                      rock=card("Rock", "Artifact", "{1}", "{T}: Add {C}.\n{1}, {T}: Draw a card."), **spells, **cards)
+        for key in spells:
+            self.put(key, zone="hand")
+        return [self.put(key) for key in lands]
+
+    def spells(self):
+        return [a for a in self.game.available_actions(0) if a["action"] in ("cast", "activate") and a["card"] != "bear"]
+
+    def can(self):
+        """What they could cast or activate besides the commander, which must be the same with nothing kept."""
+        self.game.nap()
+        found = [self.game.label(a) for a in self.spells()]
+        kept, self.game.plans = self.game.plans, {}
+        self.assertEqual([self.game.label(a) for a in self.spells()], found)
+        self.game.plans = {"kept": kept["kept"]}
+        return found
+
+    def test_plans_are_made_once_while_the_sources_stay_the_same(self):
+        self.start("plains", "forest")
+        with patch.object(announce, "plan_payment", wraps=announce.plan_payment) as planned:
+            self.game.available_actions(0)
+            self.assertEqual(planned.call_count, 3)  # the commander's too
+            self.game.available_actions(1)
+            self.game.available_actions(0)
+            self.assertEqual(planned.call_count, 3)
+
+    def test_a_land_that_comes_taps_or_goes(self):
+        plains, = self.start("plains")
+        self.assertEqual(self.can(), ["Cast Spell 0 {W}"])
+        forest = self.put("forest")
+        self.assertEqual(len(self.can()), 2)
+        plains.tapped = True
+        self.assertEqual(self.can(), [])
+        plains.tapped = False
+        self.assertEqual(len(self.can()), 2)
+        self.do({"action": "move", "object": forest.id, "to": "graveyard"})
+        self.assertEqual(self.can(), ["Cast Spell 0 {W}"])
+
+    def test_the_same_land_makes_other_mana(self):
+        self.start("pain")
+        self.assertEqual(self.can(), ["Cast Spell 0 {W}"])
+        self.put("moon")
+        self.assertEqual(self.can(), [])
+
+    def test_mana_in_the_pool(self):
+        self.start("forest")
+        self.assertEqual(self.can(), [])
+        for mana, many in (("W", 2), ("G", 1), ("", 0)):
+            self.pool(mana)
+            self.assertEqual(len(self.can()), many, mana)
+
+    def test_what_taps_for_the_cost_cannot_pay_it(self):
+        self.start("rock", "tower", costs=["{1}"])
+        self.assertEqual(self.can(), ["Cast Spell 0 {1}", next(a for a in self.can() if "Tower" in a)])
+        self.put("plains")
+        self.assertEqual(len(self.can()), 3)  # the Rock too
+
+    def test_106_6_mana_for_some_spells_only(self):
+        self.start("temple", costs=["{2}"], beast=card("Beast", "Creature", "{2}", pt=(2, 2)))
+        self.put("beast", zone="hand")
+        for _ in range(2):
+            self.assertEqual(self.can(), ["Cast Beast {2}"])
+
+    def test_702_51_creatures_that_convoke_do_not_pay_for_other_spells(self):
+        self.start("plains", costs=["{1}{W}"], helped=card("Helped", "Sorcery", "{1}{W}", "Convoke\nDraw a card.", keywords=["Convoke"]))
+        self.put("helped", zone="hand"), self.put("bear")
+        for _ in range(2):
+            self.assertEqual(self.can(), ["Cast Helped {1}{W}"])
+
+    def test_life_is_looked_at_each_time(self):
+        self.start(costs=["{W/P}"])
+        self.assertEqual(len(self.can()), 1)
+        self.game.state.players[0].life = 1
+        self.assertEqual(self.can(), [])
+
+    def test_x_is_part_of_the_cost(self):
+        self.start("plains", "forest", "forest", costs=["{X}{W}"])
+        asked = run(self.game.priority(), "Cast Spell 0", "2", "Pass", "Pass")[0]
+        self.assertEqual([o.label for o in asked[1].options], ["X = 0", "X = 1", "X = 2"])
+
+    def test_the_sources_are_used_in_their_order(self):
+        """The same lands in another order are tapped in another order."""
+        first, second = self.start("forest", "forest", costs=["{1}"])
+        self.game.available_actions(0)
+        for land in (first, second):
+            self.game.state.zone("battlefield").sort(key=lambda id: id != land.id)
+            action, = self.spells()
+            way, = announce.payments(self.game, action, ["1"])
+            self.assertEqual([step["ability"]["object"] for step in way["steps"]], [land.id])

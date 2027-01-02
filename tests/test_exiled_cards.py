@@ -285,5 +285,126 @@ class ThrasherTest(Exiled):
         self.refuses("Noncreature spells you cast from exile have splice.")
 
 
+class PictureTest(Exiled):
+    """What rules see of a card in a graveyard or exile. Its picture is kept until something in it changes."""
+
+    def shown(self, obj):
+        self.game._draw_picture()
+        fact, = [f for f in self.game.board.facts("zone-card") if f["id"] == obj.id]
+        return fact
+
+    def setUp(self):
+        self.new_game(**MORE)
+
+    def test_every_creature_type_comes_and_goes(self):
+        mine, theirs, other = self.put("bear", 0, "graveyard"), self.put("bear", 1, "graveyard"), self.put("sol-ring", 0, "exile")
+        self.assertEqual(self.shown(mine)["subtypes"], ["Bear"])
+        note = self.game.board.post("note", name="every-creature-type", player=0)
+        self.assertIn("Goblin", self.shown(mine)["subtypes"])
+        self.assertEqual((self.shown(theirs)["subtypes"], self.shown(other)["subtypes"]), (["Bear"], []))
+        self.game.board.erase(note)
+        self.assertEqual(self.shown(mine)["subtypes"], ["Bear"])
+
+    def test_discarded_only_this_turn(self):
+        obj = self.put("bear", 0, "graveyard")
+        self.assertFalse(self.shown(obj)["discarded"])
+        obj.discarded = self.game.state.turn
+        self.assertTrue(self.shown(obj)["discarded"])
+        self.game.state.turn += 1
+        self.assertFalse(self.shown(obj)["discarded"])
+
+    def test_counters_and_suspend(self):
+        obj = self.put("bear", 0, "exile")
+        self.assertEqual((self.shown(obj)["counters"], self.shown(obj)["suspended"]), ({}, False))
+        obj.counters["time"] = 2
+        obj.suspended = True
+        self.assertEqual((self.shown(obj)["counters"], self.shown(obj)["suspended"]), ({"time": 2}, True))
+        obj.counters["time"] -= 1
+        self.assertEqual(self.shown(obj)["counters"], {"time": 1})
+
+    def test_suspended_without_counters(self):
+        obj = self.put("bear", 0, "exile")
+        for suspended in (False, True, False):
+            obj.suspended = suspended
+            self.assertEqual(self.shown(obj)["suspended"], suspended)
+
+    def test_406_3a_turned_face_down_and_up(self):
+        obj = self.put("bear", 0, "exile")
+        self.assertEqual(self.shown(obj)["card"], "bear")
+        obj.face_down = True
+        self.assertNotIn("card", self.shown(obj))
+        obj.face_down = False
+        self.assertEqual(self.shown(obj)["card"], "bear")
+
+    def test_a_copy_is_drawn_afresh(self):
+        obj = self.put("bear", 0, "exile")
+        self.assertEqual(self.shown(obj)["card"], "bear")
+        obj.copies.append({"data": self.cards["sol-ring"]})
+        self.assertEqual((self.shown(obj)["card"], self.shown(obj)["types"]), ("sol-ring", ["Artifact"]))
+        obj.copies.clear()
+        self.assertEqual(self.shown(obj)["card"], "bear")
+
+    def test_x_and_words_changed_in_place(self):
+        self.new_game(**MORE, tester=card("Tester", "Creature", "{X}{G}", subtypes=["Elf"], pt=(1, 1)))
+        obj = self.put("tester", 0, "exile")
+        self.assertEqual((self.shown(obj)["mana-value"], self.shown(obj)["subtypes"]), (1, ["Elf"]))
+        for x in (2, 3):
+            obj.choices["x"] = x
+            self.assertEqual(self.shown(obj)["mana-value"], x + 1)
+        obj.choices.clear()
+        self.assertEqual(self.shown(obj)["mana-value"], 1)
+        obj.words.append({"kind": "creature", "old": "Elf", "new": "Goblin"})
+        self.assertEqual(self.shown(obj)["subtypes"], ["Goblin"])
+        obj.words.clear()
+        self.assertEqual(self.shown(obj)["subtypes"], ["Elf"])
+
+    def test_the_other_side(self):
+        obj = self.put("bear", 0, "graveyard")
+        obj.card.data = {**obj.card.data, "faces": [*obj.card.data["faces"], self.cards["sol-ring"]["faces"][0]]}
+        self.assertEqual(self.shown(obj)["card"], "bear")
+        obj.face = 1
+        self.assertEqual(self.shown(obj)["card"], "sol-ring")
+
+    def test_cards_that_come_and_go(self):
+        first, second = self.put("bear", 0, "graveyard"), self.put("sol-ring", 1, "graveyard")
+        self.shown(first)
+        self.do({"action": "move", "object": first.id, "to": "exile"})
+        self.game._draw_picture()
+        self.assertEqual({(f["card"], f["zone"]) for f in self.game.board.facts("zone-card")}, {("bear", "exile"), ("sol-ring", "graveyard")})
+        self.assertEqual(self.shown(second)["owner"], 1)
+
+    def test_pictures_of_cards_that_left_are_forgotten(self):
+        obj = self.put("bear", 0, "graveyard")
+        self.shown(obj)
+        self.assertEqual(list(self.game._card_pictures), [obj.id])
+        self.do({"action": "move", "object": obj.id, "to": "hand"})
+        self.game._draw_picture()
+        self.assertEqual((self.game._card_pictures, self.game.board.facts("zone-card")), ({}, []))
+
+    def test_a_permanent_without_abilities_keeps_what_it_prints(self):
+        bear = self.put("bear")
+        self.game.board.post("effect", timestamp=1, duration="turn", affects=[bear.id], operations={"6": {"lose-all": True}})
+        self.game._draw_picture()
+        fact, = self.game.board.facts("permanent")
+        self.assertEqual((fact["card"], fact["prints"]), (None, "bear"))
+
+    def test_700_5_devotion_follows_who_controls_what(self):
+        self.new_game(mixed=card("Mixed", "Creature", "{2}{R/W}{R}", pt=(1, 1)))
+        mixed = [self.put("mixed"), self.put("mixed")]
+
+        def devotion():
+            self.game._draw_picture()
+            counts = {f["id"]: f["devotion"] for f in self.game.board.facts("player")}
+            return [[counts[player][kind] for kind in ("R", "W", "W/R", "W/U", "B/G")] for player in (0, 1)]
+        self.assertEqual(devotion(), [[4, 2, 4, 2, 0], [0] * 5])
+        mixed[0].controller = 1
+        self.assertEqual(devotion(), [[2, 1, 2, 1, 0]] * 2)
+        mixed[1].copies.append({"data": self.cards["bear"]})
+        self.assertEqual(devotion(), [[0, 0, 0, 0, 1], [2, 1, 2, 1, 0]])
+        mixed[1].copies.clear()
+        self.do({"action": "move", "object": mixed[0].id, "to": "graveyard"})
+        self.assertEqual(devotion(), [[2, 1, 2, 1, 0], [0] * 5])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -47,6 +47,7 @@ class Ref:
     any_target: bool = False  # may be a permanent or a player
     step: str | None = None  # the step that first mentioned a group
     token: bool = False  # tokens that this effect made
+    theirs: bool = False  # a target that the text says an opponent controls, who can then be "that player"
 
     def slot(self, name, var):
         """A pattern that finds more about it. Something that has gone is seen as it last was, if this step removed it."""

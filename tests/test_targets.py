@@ -2,6 +2,7 @@
 import json
 import unittest
 
+from magic3.engine.announce import candidates
 from magic3.engine.game import Game
 from magic3.engine.rules import ClipsRules
 from tests.test_card_rules import DECK, CardTest
@@ -74,6 +75,25 @@ class TargetTest(SpellCase):
             self.game.state.step = "main-1"
             self.towers(1), self.hand("swords-to-plowshares"), self.put("gyre-sage", owner)
             self.assertEqual(self.castable(), expected)
+
+    def test_a_rule_that_answers_with_more_than_picks_changes_the_picture(self):
+        """Asking for targets skips drawing the picture again, but not when a rule added an effect."""
+        rules = """(defrule shy-sage (picking (targeted TRUE)) (permanent (id ?p) (card gyre-sage) (timestamp ?t)) =>
+            (assert (effect (source ?p) (timestamp ?t) (duration source) (affects ?p)
+                            (operations layer 6 add-keywords shroud))))"""
+        self.game = Game([DECK] * 2, rules=ClipsRules([DECK], extra=rules))
+        self.game.state.step = "main-1"
+        self.towers(1), self.hand("swords-to-plowshares"), self.put("gyre-sage", 1)
+        self.assertEqual(self.castable(), set())
+
+    def test_picks_outside_an_offer_see_what_has_just_changed(self):
+        swords = self.hand("swords-to-plowshares")
+        request = {"ability": "spell", "card": swords.key, "controller": 0, "source": swords.id, "targeted": True}
+        self.assertEqual(candidates(self.game, [request]), [{}])
+        sage = self.put("gyre-sage", 1)
+        self.assertEqual(candidates(self.game, [request]), [{1: [{"object": sage.id}]}])
+        self.game.state.move(sage, "exile")
+        self.assertEqual(candidates(self.game, [request]), [{}])
 
     def test_sejiri_shelter_protects_from_the_chosen_colour(self):
         self.towers(2), self.towers(2, 1)

@@ -4,12 +4,14 @@
 Card files state how many targets and modes there are, with needs-target, modes and mode facts. Card rules decide
 what is legal: the engine posts a `picking` fact, and rules answer with one `may-pick` fact for each legal choice.
 """
+import functools
 import itertools
 import math
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
-from .mana import plan_payment
+from .mana import plan_payment, too_little
+from .rules import OPEN
 from .state import BLANK, face_keywords
 
 AURA_TARGET = {"slot": 1, "min": 1, "max": 1}
@@ -18,29 +20,79 @@ PICKING_FIELDS = ("ability", "card", "controller", "source", "about", "event", "
 
 # --- What may be picked ---
 
-def candidates(game, requests):
-    """For each request, the legal choices by slot: {1: [{"object": 7}, {"player": 0}]}."""
+def candidates(game, requests, drawn=False):
+    """For each request, the legal choices by slot: {1: [{"object": 7}, {"player": 0}]}. `drawn` says that the game hasn't
+    changed since its picture was last drawn."""
     board = game.board
-    posted = []
-    for n, request in enumerate(requests):
+    asked = []
+    for request in requests:
         source = game.state.objects.get(request.get("source"))
         colors = [] if source is None or not source.card else (
             game.look(source) if source.zone == "battlefield" else source.printed)["colors"]
-        posted.append(board.post("picking", id=n, colors=list(colors),
-                                 **{k: request[k] for k in PICKING_FIELDS if request.get(k) is not None}))
-    game.nap()
-    found = [defaultdict(list) for _ in requests]
+        asked.append({"colors": list(colors), **{k: request[k] for k in PICKING_FIELDS if request.get(k) is not None}})
+    if not drawn:
+        game._draw_picture()
+    remembered = _remembered(game, asked)
+    names = [(*map(fields.get, PICKING_FIELDS), *fields["colors"]) for fields in asked]
+    found = [answers.get(name) for answers, name in zip(remembered, names)]
+    posted = [board.post("picking", id=n, **fields) for n, fields in enumerate(asked) if found[n] is None]
+    # Rules run even if nothing is asked, because they may have more to do. They nearly always answer with may-picks alone.
+    # Those aren't in the picture, so there is no need to draw it again.
+    before = _editable(board)
+    unsettled = game.rules.run(board) and _editable(board) != before
+    if unsettled:
+        game.nap()
+        now = _remembered(game, asked)
+        if any(known is not None and answers is not then for known, then, answers in zip(found, remembered, now)):
+            for fact in posted:
+                board.erase(fact)
+            board.clear("may-pick")
+            game.answers = {}
+            return candidates(game, requests, drawn=True)
+    new = {fact["id"]: defaultdict(list) for fact in posted}
     for pick in board.facts("may-pick"):
-        choice = {k: pick[k] for k in ("object", "player") if k in pick}
-        if choice != {"object": requests[pick["for"]].get("itself")}:  # a spell can't target itself (rule 115.5)
-            found[pick["for"]][pick.get("slot", 1)].append(choice)
-    for slots in found:
+        new[pick["for"]][pick.get("slot", 1)].append({k: pick[k] for k in ("object", "player") if k in pick})
+    for n, slots in new.items():
         for choices in slots.values():
             choices.sort(key=lambda c: (c.get("player", -1), c.get("object", -1)))
+        found[n] = slots
+        if not unsettled:
+            remembered[n][names[n]] = slots
     board.clear("may-pick")
     for fact in posted:
         board.erase(fact)
+    # Whoever asked gets their own copy. A spell can't target itself (rule 115.5).
+    return [defaultdict(list, {slot: left for slot, choices in slots.items()
+                               if (left := [dict(c) for c in choices if c != {"object": request.get("itself")}])})
+            for request, slots in zip(requests, found)]
+
+
+def _remembered(game, asked):
+    """For each of these picking facts, the answers that still hold to others like it. Rules that answer read only a few kinds
+    of fact, so while those stay as they are, so does the answer. Only what was asked since those last changed is kept."""
+    fresh, found = {}, []
+    for fields in asked:
+        reads = game.rules.answered_by(fields["ability"], fields.get("card"))
+        if reads is None:
+            found.append({})
+            continue
+        if reads not in fresh:
+            kinds, notes, slots = reads
+            state = [(fact.id, fact.version) for kind in kinds for fact in game.board.facts(kind)]
+            if notes:
+                state += [(fact.id, fact.version) for fact in game.board.facts("note") if fact.get("name") in notes]
+            if slots:
+                state += [[fact.get(slot) for slot in slots] for fact in game.board.facts("player")]
+            if reads not in game.answers or game.answers[reads][0] != state:
+                game.answers[reads] = state, {}
+            fresh[reads] = game.answers[reads][1]
+        found.append(fresh[reads])
     return found
+
+
+def _editable(board):
+    """What rules could have changed, apart from answers to picking facts."""
+    return [(fact.id, fact.version) for kind in OPEN if kind != "may-pick" for fact in board.facts(kind)]
 
 
 def _slots(game, about, mode):
@@ -100,29 +152,42 @@ def _request(about, mode, x=0):
 # --- What may be offered ---
 
 def possible(game, actions):
-    """Keeps the actions a player could finish: legal targets exist and the cost can be paid."""
-    kept = []
-    objects = _object_costs(game, actions)
-    for action, plays, costs in zip(actions, _plays(game, actions, [_about(a) for a in actions]), objects):
-        action["plays"] = [play for play in plays if ways_to_pay(game, action, play["cost"], costs)]
+    """Keeps the actions a player could finish: legal targets exist and the cost can be paid. Called right after a nap."""
+    kept, left = [], []
+    for action in actions:
+        about = _about(action)
+        modal = bool(game.rules.stated("modes", about.get("card"), about["ability"]))
+        # Asking for targets is slow, so what can't be paid for goes first. Modes may add to a cost, so those wait for theirs.
+        if modal or payments(game, action, action.get("cost", [])):
+            left.append((action, about, modal))
+    actions, abouts = [action for action, _, _ in left], [about for _, about, _ in left]
+    found = _ask(game, {**_cost_requests(actions), **_play_requests(game, abouts)}, drawn=True)
+    for (action, _, modal), plays, costs in zip(left, _plays(game, actions, abouts, found), _object_costs(game, actions, found)):
+        action["plays"] = [play for play in plays if not (modal or costs) or ways_to_pay(game, action, play["cost"], costs)]
         if action["plays"]:
             kept.append(action)
     return kept
 
 
-def _plays(game, actions, abouts):
-    """For each action, the ways to choose its modes that have legal targets. An action without modes has one way."""
-    requests, wanted = [], []
-    for n, about in enumerate(abouts):
+def _ask(game, requests, drawn=False):
+    """The candidates for each of these named requests, all asked for at once."""
+    return dict(zip(requests, candidates(game, list(requests.values()), drawn))) if requests else {}
+
+
+def _play_requests(game, abouts):
+    """What to ask before _plays, by (place in the list, mode)."""
+    return {(n, mode): _request(about, mode) for n, about in enumerate(abouts)
+            for mode in [m["number"] for m in game.rules.stated("mode", about.get("card"), about["ability"])] or [None]
+            if any(_number(slot["min"], 0) for slot in _slots(game, about, mode))}
+
+
+def _plays(game, actions, abouts, found=None):
+    """For each action, the ways to choose its modes that have legal targets. An action without modes has one way.
+    `found` has the answers to _play_requests, if they were asked for already."""
+    found = _ask(game, _play_requests(game, abouts)) if found is None else found
+    for n, (action, about) in enumerate(zip(actions, abouts)):
         limits = next(iter(game.rules.stated("modes", about.get("card"), about["ability"])), None)
         modes = {m["number"]: m for m in game.rules.stated("mode", about.get("card"), about["ability"])}
-        wanted.append((limits, modes))
-        for mode in modes or [None]:
-            if any(_number(slot["min"], 0) for slot in _slots(game, about, mode)):
-                requests.append((n, mode))
-    found = dict(zip(requests, candidates(game, [_request(abouts[n], mode) for n, mode in requests]))) \
-        if requests else {}
-    for n, (action, about, (limits, modes)) in enumerate(zip(actions, abouts, wanted)):
         feasible = [mode for mode in modes or [None] if (n, mode) not in found or all(
             len(_options(game, slot, found[n, mode])) >= _least(game, slot, found[n, mode], 0) for slot in _slots(game, about, mode))
             and _apart(list(_slots(game, about, mode)), found[n, mode], 0)]
@@ -149,24 +214,54 @@ def _about(action):
 def payments(game, action, cost, x=0, tapped=()):
     """The ways to pay: with mana, and with life for Phyrexian mana or a symbol such as life-2. For poison-5, the player gets
     that many poison counters."""
-    poison, cost = _poison(cost), [s for s in cost if not s.startswith("poison-")]
+    if not cost:
+        return [{"steps": [], "spend": [], "life": 0, "poison": 0, "mana": []}]
+    poison, readings = _readings(tuple(cost), x)
+    player, kept, helpers = game.state.players[action["player"]], _kept_plans(game, action["player"]), list(_helpers(game, action))
+    if kept is not None and not helpers:  # then only what is tapped already decides which sources there are
+        pool, ways = tuple(player.pool), []
+        gone = frozenset([id for id in (*tapped, action["object"] if action.get("tap") else None) if id in game.sources])
+        for mana, life in readings:
+            if game.can_pay_life(player.id, life):
+                if (key := (mana, pool, gone)) not in kept:
+                    kept[key] = _plan(game, mana, player.pool, {id: abilities for id, abilities in game.sources.items() if id not in gone})
+                if (plan := kept[key]) is not None:
+                    ways.append({**plan, "life": life, "poison": poison, "mana": [*mana]})
+        return ways
     # A permanent that taps as part of the cost can't also tap to pay it.
     sources = {id: usable for id, abilities in game.sources.items()
                if id not in tapped and not (action.get("tap") and id == action["object"])
                and (usable := [a for a in abilities if _may_spend(game, a, action)])}
-    for id, ability in _helpers(game, action):
+    for id, ability in helpers:
         if id not in tapped:
             sources[id] = [*sources.get(id, []), ability]
-    player = game.state.players[action["player"]]
     ways = []
-    for choice in itertools.product(*[[(s[:-2], 0), (None, 2)] if s.endswith("/P") else [(None, x if s == "life-X" else int(s[5:]))] if s.startswith("life-")
-                                      else [(str(x) if s == "X" else s, 0)]
-                                      for s in cost]):
-        life = sum(way[1] for way in choice)
-        mana = [way[0] for way in choice if way[0]]
+    for mana, life in readings:
         if game.can_pay_life(player.id, life) and (plan := _plan(game, mana, player.pool, sources)) is not None:
-            ways.append({**plan, "life": life, "poison": poison, "mana": mana})
+            ways.append({**plan, "life": life, "poison": poison, "mana": [*mana]})
     return ways
+
+
+@functools.lru_cache(1_000)
+def _readings(cost, x):
+    """The poison counters this cost gives, and each (mana, life) that pays the rest of it."""
+    return _poison(cost), [(tuple(way[0] for way in choice if way[0]), sum(way[1] for way in choice)) for choice in itertools.product(*[
+        [(s[:-2], 0), (None, 2)] if s.endswith("/P") else [(None, x if s == "life-X" else int(s[5:]))] if s.startswith("life-")
+        else [(str(x) if s == "X" else s, 0)]
+        for s in cost if not s.startswith("poison-")])]
+
+
+def _kept_plans(game, player):
+    """Plans by (mana, pool, sources that are tapped already), or None if some mana is only for some things. They come from nothing
+    else but game.sources. So they are kept, with those, until this player has other sources, which often takes several turns."""
+    if "now" not in game.plans:  # find_actions has just found the sources
+        # A list, as their order matters, and of copies, as `possible` adds to the originals.
+        sources = [(id, *map(dict, abilities)) for id, abilities in game.sources.items()]
+        before = game.plans.setdefault("kept", {}).get(player)
+        if before is None or before[0] != sources or len(before[1]) > 1_000:
+            before = game.plans["kept"][player] = sources, {}
+        game.plans["now"] = None if any("only" in a or "only-ability" in a for _, *abilities in sources for a in abilities) else before[1]
+    return game.plans["now"]
 
 
 def _poison(cost):
@@ -234,8 +329,10 @@ def _mixed(ability, cost):
 def _plan(game, mana, pool, sources):
     """Many cards in a hand cost the same, and what can be paid doesn't change while they are being offered."""
     sources = {id: [_mixed(a, mana) if "mix" in a else a for a in abilities] for id, abilities in sources.items()}
-    key = tuple(mana), tuple(pool), tuple((id, *((len(a["adds"]), len(a["adds"][0]), tuple(a.get("only") or ())) for a in abilities))
-                                          for id, abilities in sources.items())
+    if too_little(mana, pool, sources):  # quicker than looking it up
+        return None
+    key = tuple(mana), tuple(pool), tuple((id, *((len(a["adds"]), len(a["adds"][0]), tuple(a.get("only") or ()), tuple(a.get("only-ability") or ()))
+                                                 for a in abilities)) for id, abilities in sources.items())
     if key not in game.plans:
         game.plans[key] = plan_payment(mana, pool, sources)
     return game.plans[key]
@@ -267,16 +364,15 @@ class ObjectCost:
         return [id for id in self.options if id not in self.chosen]
 
 
-def _object_costs(game, actions):
-    """For each action, the objects it costs."""
-    wanted = {}
-    for action in actions:
-        for name in action.get("pay-with", []):
-            wanted[name, action["object"], action["player"]] = None
-    if not wanted:
-        return [[] for _ in actions]
-    found = dict(zip(wanted, candidates(game, [
-        {"ability": name, "source": source, "controller": player} for name, source, player in wanted])))
+def _cost_requests(actions):
+    """What to ask before _object_costs, by (ability, source, player)."""
+    return {(name, a["object"], a["player"]): {"ability": name, "source": a["object"], "controller": a["player"]}
+            for a in actions for name in a.get("pay-with", [])}
+
+
+def _object_costs(game, actions, found=None):
+    """For each action, the objects it costs. `found` has the answers to _cost_requests, if they were asked for already."""
+    found = _ask(game, _cost_requests(actions)) if found is None else found
     return [[_object_cost(game, action, name, [c["object"] for c in found[name, action["object"], action["player"]][1]])
              for name in action.get("pay-with", [])] for action in actions]
 
@@ -496,7 +592,8 @@ def _divide(game, player, total, chosen):
             share.append((yield from game.ask(player, "divide", f"How much for {describe(game, chosen[n - 1])}?", [
                 (str(k), {"count": k}) for k in range(1, most + 1)]))["count"])
         return [*share, total - sum(share)]
-    shares = [s for s in itertools.product(range(1, total + 1), repeat=len(chosen)) if sum(s) == total] if len(chosen) > 1 else [(total,)]
+    cuts = itertools.combinations(range(1, total), len(chosen) - 1)  # where a row of `total` is cut into parts
+    shares = [tuple(b - a for a, b in itertools.pairwise((0, *cut, total))) for cut in cuts]
     if len(shares) == 1:
         return shares[0]
     return (yield from game.ask(player, "divide", "Divide them how?", [

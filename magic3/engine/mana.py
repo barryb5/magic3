@@ -14,6 +14,10 @@ def plan_payment(cost, pool, sources):
     The answer has `steps`, the abilities to use in order, each with the mana to `spend` on its own cost first,
     and `spend`, the mana that then pays the cost.
     """
+    if not cost:
+        return {"steps": [], "spend": []}
+    if too_little(cost, pool, sources):
+        return None
     plain = [[(None, [mana])] for mana in pool]
     filters = []  # lands with an ability that costs mana, as (choices that are free, choices that aren't)
     for abilities in sources.values():
@@ -34,6 +38,19 @@ def plan_payment(cost, pool, sources):
                      for ability, mana, _, name in reversed(plan) if ability]
             return {"steps": steps, "spend": spent_on(None)}
     return None
+
+
+def too_little(cost, pool, sources):
+    """Whether the cost asks for more mana than there could be, whatever its colours. That is so for most of what a player can't
+    afford, and quicker to find than that no plan works. Each source is used once at most, and paying for its mana only takes more."""
+    needed = -len(pool)
+    for symbol in cost:
+        needed += int(symbol) if symbol.isdigit() else 1  # a symbol such as 2/W can be paid with one
+    for abilities in sources.values():
+        if needed <= 0:
+            return False
+        needed -= max([len(mana) for ability in abilities for mana in ability["adds"]], default=0)
+    return needed > 0
 
 
 def _helps(ability):
@@ -69,7 +86,7 @@ def _solve(need, plain, filters, unused, failed):
     # Mana that does something for this spell first, then the least flexible, and lands that make extra mana last.
     choices = sorted(plain + [filters[i][0] for i in unused if filters[i][0]],
                      key=lambda choice: (not any(ability and _helps(ability) for ability, _ in choice), len(choice), any(ability and "bonuses" in ability for ability, _ in choice)))
-    if (plan := _search(choices, 0, need, set())) is not None:
+    if (plan := _search(choices, need)) is not None:
         return plan
     for i in sorted(unused):
         for ability, mana in filters[i][1]:
@@ -95,18 +112,26 @@ def _spend(mana, need):
     return left, spent
 
 
-def _search(choices, index, need, failed):
-    need = +need
-    if not need:
-        return []
-    state = (index, frozenset(need.items()))
-    if index == len(choices) or state in failed:
-        return None
-    for ability, mana in choices[index]:
+def _search(choices, need):
+    """The first way to pay from these, each used once at most, or None. It keeps its own list of what to go back to rather than
+    calling itself for each choice, as there can be hundreds of unspent mana."""
+    failed, path, need = set(), [], +need
+    while need:
+        state = (len(path), frozenset(need.items()))
+        if len(path) < len(choices) and state not in failed:
+            path.append([None, state, _uses(choices[len(path)], need)])
+        while path and (way := next(path[-1][2], None)) is None:  # nothing else can be done with the last one
+            failed.add(path.pop()[1])
+        if not path:
+            return None
+        need, path[-1][0] = +way[0], way[1]
+    return [used for used, *_ in path if used]
+
+
+def _uses(choice, need):
+    """What can be done with one of them: each way to spend it, then to leave it. Gives (what is still needed, the step)."""
+    for ability, mana in choice:
         left, spent = _spend(mana, need)
-        if spent and (rest := _search(choices, index + 1, left, failed)) is not None:
-            return [(ability, mana, spent, "plain"), *rest]
-    if (rest := _search(choices, index + 1, need, failed)) is not None:
-        return rest
-    failed.add(state)
-    return None
+        if spent:
+            yield left, (ability, mana, spent, "plain")
+    yield need, None

@@ -1,9 +1,10 @@
-"""The four ways a bot can play a deck, and how a deck names one."""
+"""The ways a bot can play a deck, and how a deck names one."""
 import json
 import unittest
 from pathlib import Path
 
 from magic3.bot import styles
+from magic3.engine.combat import Attack
 from magic3.bot.styles import Aggro, BigSpells, Control, Value, bot_for
 from tests import test_bot
 
@@ -12,11 +13,17 @@ WIPE = "Destroy all creatures."
 DRAWS = "At the beginning of your upkeep, draw a card."
 STRIKES = "Whenever Tester attacks, you may cast a spell from among cards exiled with Tester without paying its mana cost."
 
+THREAT = "Creature", (4, 4), "{4}", ""
+ENGINE = "Enchantment", None, "{3}", DRAWS
+CARDS = "Sorcery", None, "{3}", "Draw three cards."
+FINDS = "Sorcery", None, "{2}", "Search your library for a creature card, put it onto the battlefield, then shuffle."
+ELF = "Creature", (1, 1), "{1}", "{T}: Add {G}."
+
 
 class StyleCase(unittest.TestCase):
     """The made-up boards of the shared bot's tests, played by each style."""
     put, lands, ask, priority, spell = (getattr(test_bot.BotTest, n) for n in ("put", "lands", "ask", "priority", "spell"))
-    attacks, blocks, fight = (getattr(test_bot.BotTest, n) for n in ("attacks", "blocks", "fight"))
+    attacks, blocks, fight, hurt = (getattr(test_bot.BotTest, n) for n in ("attacks", "blocks", "fight", "hurt"))
     style = Value
 
     def setUp(self):
@@ -41,18 +48,20 @@ class DeckStyleTest(StyleCase):
         self.assertIs(type(bot_for({}, self.game, 0)), Value)
 
     def test_an_unknown_style_is_refused_with_the_names_that_exist(self):
-        with self.assertRaisesRegex(ValueError, "aggro, big-spells, control, value"):
+        with self.assertRaisesRegex(ValueError, "aggro, big-spells, control, punisher, tribal, value"):
             bot_for({"playstyle": "agro"}, self.game, 0)
 
-    def test_the_four_decks_each_have_their_own(self):
+    def test_the_six_decks_each_have_their_own(self):
         found = {}
         for path in DECKS.glob("*.json"):
             found[path.stem] = json.loads(path.read_text(encoding="utf-8")).get("playstyle")
-        self.assertEqual({k: found.get(k) for k in ("fatass-creatures", "shelob-fr", "apology-tour-deck", "grix-dix")}, {
-            "fatass-creatures": "aggro", "shelob-fr": "control", "apology-tour-deck": "value", "grix-dix": "big-spells"})
+        self.assertEqual({k: found.get(k) for k in ("fatass-creatures", "shelob-fr", "apology-tour-deck", "grix-dix",
+                                                           "voja-jaws-of-the-conclave", "valgavoth-harrower-of-souls")}, {
+            "fatass-creatures": "aggro", "shelob-fr": "control", "apology-tour-deck": "value", "grix-dix": "big-spells",
+            "voja-jaws-of-the-conclave": "tribal", "valgavoth-harrower-of-souls": "punisher"})
 
     def test_every_style_has_a_name(self):
-        self.assertEqual(set(styles.STYLES), {"aggro", "control", "value", "big-spells"})
+        self.assertEqual(set(styles.STYLES), {"aggro", "control", "value", "big-spells", "tribal", "punisher"})
 
 
 class AggroTest(StyleCase):
@@ -70,6 +79,54 @@ class AggroTest(StyleCase):
         self.bot = Value(self.game, 0)
         self.assertEqual(set(self.attacks(*mine)), {None})
 
+    def hand(self, lands, *cards):
+        """Replaces its hand. A card is its type, size, cost and text."""
+        for id in list(self.game.state.zone("hand", 0)):
+            self.game.state.move(self.game.state.objects[id], "exile")
+        for _ in range(lands):
+            self.put(0, "Land", cost=None, zone="hand")
+        return [self.put(0, kind, pt=pt, cost=cost, text=text, zone="hand") for kind, pt, cost, text in cards]
+
+    def keeps(self, taken=0):
+        return self.ask("mulligan", *[("", {"keep": keep, "taken": taken}) for keep in (False, True)])["keep"]
+
+    def test_103_5_it_keeps_three_or_four_lands_with_a_threat_or_cards_to_draw(self):
+        for card in (THREAT, ENGINE, CARDS, FINDS):
+            for lands, expected in ((2, False), (3, True), (4, True), (5, False)):
+                with self.subTest(card=card, lands=lands):
+                    self.hand(lands, card, *[ELF] * (6 - lands))
+                    self.assertEqual(self.keeps(), expected)
+
+    def test_103_5_lands_and_mana_creatures_alone_go_back(self):
+        for other in (ELF, ("Creature", (3, 3), "{3}", ""), ("Instant", None, "{1}", "Draw a card.")):
+            self.hand(4, *[other] * 3)
+            self.assertFalse(self.keeps(), other)
+
+    def test_103_5_a_threat_must_be_castable_within_two_turns_of_its_lands(self):
+        huge = "Creature", (6, 6), "{6}", ""
+        self.hand(3, huge, *[("Instant", None, "{1}", "")] * 3)
+        self.assertFalse(self.keeps())
+        self.hand(3, huge, ELF, *[("Instant", None, "{1}", "")] * 2)
+        self.assertTrue(self.keeps())
+        self.hand(4, huge, *[("Instant", None, "{1}", "")] * 2)
+        self.assertTrue(self.keeps())
+
+    def test_103_5c_it_asks_for_less_once_a_mulligan_costs_a_card(self):
+        for lands, others, expected in ((2, [THREAT, ELF], True), (2, [THREAT, THREAT], False), (5, [THREAT], True), (1, [THREAT, ELF], False),
+                                        (6, [THREAT], False), (4, [ELF, ELF], False)):
+            self.hand(lands, *others)
+            self.assertEqual(self.keeps(1), expected, (lands, others))
+        self.hand(2, ELF)
+        self.assertTrue(self.keeps(2))
+        self.hand(0, ELF)
+        self.assertTrue(self.keeps(3))
+
+    def test_103_5_its_only_threat_doesnt_go_to_the_bottom(self):
+        threat, elf, _ = self.hand(4, THREAT, ELF, ELF)
+        self.assertNotEqual(self.ask("bottom", *[("", {"object": o.id}) for o in (threat, elf)])["object"], threat.id)
+        first, second, elf = self.hand(4, THREAT, ("Creature", (5, 5), "{5}", ""), ELF)
+        self.assertEqual(self.ask("bottom", *[("", {"object": o.id}) for o in (first, second, elf)])["object"], second.id)
+
     def test_it_attacks_one_player_with_everything(self):
         self.game.state.players[1].life = 12
         self.assertEqual(set(self.attacks(*(self.put(0, pt=(4, 4)) for _ in range(2)))), {1})
@@ -83,6 +140,64 @@ class AggroTest(StyleCase):
         self.put(1, pt=(9, 1)).tapped = True
         self.game.state.players[0].life = 11
         self.assertNotIn(None, self.attacks(*mine))
+
+    def test_506_4_an_attacker_that_phased_out_is_no_longer_coming(self):
+        attacker, trick = self.put(1, pt=(5, 5)), self.put(0, "Instant", text="Prevent all combat damage that would be dealt this turn.", zone="hand")
+        self.game.state.active, self.game.state.step = 1, "declare-blockers"
+        self.game.state.attacks = {attacker.id: Attack(0)}
+        self.game.state.players[0].life = 5
+        for style in styles.STYLES.values():
+            self.bot = style(self.game, 0)
+            self.assertIs(self.priority(trick), trick, style)
+        self.game.state.phase(attacker, "phased-out")
+        self.game.nap()
+        for style in styles.STYLES.values():
+            self.bot = style(self.game, 0)
+            self.assertIsNone(self.priority(trick), style)
+
+    def test_it_attacks_whoever_is_ahead(self):
+        self.put(2, "Enchantment", cost="{6}"), self.put(2, "Artifact", cost="{5}")
+        self.game.state.players[1].life = 34
+        mine = [self.put(0, pt=(4, 4)) for _ in range(2)]
+        self.assertEqual(self.attacks(*mine), [2, 2])
+
+    def test_what_has_done_much_puts_its_controller_ahead(self):
+        engine = self.put(2, "Enchantment", cost="{3}")
+        self.put(1, "Enchantment", cost="{4}")
+        mine = self.put(0, pt=(4, 4))
+        self.assertEqual(self.attacks(mine), [1])
+        self.hurt(engine, 6)
+        self.assertEqual(self.attacks(mine), [2])
+
+    def test_it_leaves_a_leader_alone_that_would_only_eat_its_creatures(self):
+        for _ in range(3):
+            self.put(2, pt=(6, 6), cost="{6}")
+        mine = [self.put(0, pt=(4, 4)) for _ in range(3)]
+        self.assertEqual(self.attacks(*mine), [1, 1, 1])
+        for _ in range(3):
+            self.put(1, pt=(6, 6), cost="{6}")
+        self.assertEqual(self.attacks(*mine), [None] * 3)
+
+    def test_it_kills_a_player_rather_than_attack_the_leader(self):
+        self.put(2, "Enchantment", cost="{9}")
+        self.game.state.players[1].life = 4
+        self.assertEqual(self.attacks(self.put(0, pt=(4, 4))), [1])
+
+    def test_it_counts_on_two_blockers_for_one_attacker(self):
+        mine = self.put(0, pt=(5, 5), cost="{5}")
+        for p in (1, 2):
+            self.put(p, pt=(4, 4))
+        self.assertNotIn(None, self.attacks(mine))
+        for p in (1, 2):
+            self.put(p, pt=(4, 4))
+        self.assertEqual(self.attacks(mine), [None])
+
+    def test_those_that_get_through_go_and_the_others_stay(self):
+        for p in (1, 2):
+            for _ in range(2):
+                self.put(p, pt=(6, 6), cost="{6}")
+        flier, walker = self.put(0, pt=(4, 4), keywords=["Flying"]), self.put(0, pt=(4, 4))
+        self.assertEqual([who is None for who in self.attacks(flier, walker)], [False, True])
 
     def test_mana_is_never_held(self):
         self.lands(6)

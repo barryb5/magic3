@@ -12,7 +12,7 @@
    (slot monarch)                        ; TRUE if they are the monarch
    (multislot completed)                 ; the dungeons they have completed, such as undercity
    (slot spells)                         ; cast this turn
-   (multislot devotion)                  ; colour then number: G 3
+   (multislot devotion)                  ; colour then number: G 3. Also for two colours together, in the order WUBRG: B/R 4
    (multislot identity))                 ; the colours of this player's commander
 
 (deftemplate permanent
@@ -65,7 +65,7 @@
 
 ; A card about to enter the battlefield because of this to-do line.
 (deftemplate entering
-   (slot line) (slot object) (slot card) (multislot types) (slot controller) (slot token) (slot mana-value)
+   (slot line) (slot object) (slot card) (multislot types) (multislot subtypes) (slot controller) (slot token) (slot mana-value)
    (slot x) (slot paid) (slot cast-from) (slot spent)   ; as in permanent, if it is a spell resolving
    (slot round))                         ; goes up each time a replacement changes the line
 
@@ -85,7 +85,8 @@
    (slot attacker)                       ; for block
    (slot excess)                         ; for damage to a permanent, how much of it was more than lethal
    (slot host)                           ; for attach and unattach, the permanent it is on. player is set instead for a player
-   (slot tag)                            ; for begin-step, which phase that an effect added this is. For become, monstrous or renowned
+   (slot tag)                            ; for begin-step, which phase that an effect added this is. For become, monstrous or renowned.
+                                         ; For activate, loyalty if it was a loyalty ability
    (slot defender) (slot attacked)       ; for attack, as in permanent. player is set only if a player is attacked
    (multislot mana) (multislot counters))
 
@@ -136,7 +137,7 @@
    (slot shuffle)                        ; FALSE for a search that doesn't shuffle afterwards
    (slot rest)                           ; for dig, where the cards not taken go: graveyard, bottom, bottom-ordered or top.
                                          ; for search, where all but the first card found go, or with only, those of other types
-                                         ; for dig-until, exile if they stay there
+                                         ; for dig-until, exile if they stay there; for reveal-until, top if they do
    (slot drawn)                          ; TRUE for a choose from hand of only what was drawn this turn
    (slot play)                           ; TRUE for a cast that may also play a land
    (slot face-down)                      ; TRUE for a move to exile that only the owner sees. For a move to the battlefield or the stack,
@@ -144,6 +145,7 @@
    (slot yes) (slot no)                  ; for an offer that is a choice of two things, what they are called
    (slot whose)                          ; for search and dig, the player whose library it is, if not that of the one looking
    (slot reveals)                        ; for search and dig, taken if everyone sees the cards taken. For dig, all if they see every card
+   (slot unlike)                         ; for dig-until, a spell or card whose name the card found can't have
    (slot exact)                          ; for search, the mana value that a card must have
    (slot only)                           ; for search, the type of the cards that go to the first place
    (slot regenerate)                     ; FALSE for a destroy that regeneration can't stop

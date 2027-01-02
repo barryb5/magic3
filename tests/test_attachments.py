@@ -1,9 +1,12 @@
 """Auras and Equipment: made-up cards for the shared rules, then the real Auras. Most tests name the rule they cover."""
 import copy
+import re
 import unittest
+from unittest import mock
 
+from magic3.engine import attachments
 from magic3.engine.game import Game
-from magic3.engine.rules import ClipsRules
+from magic3.engine.rules import RULES as RULE_FILES, STATED, ClipsRules, _split
 from tests.test_card_rules import DECK
 from tests.test_combat import COMBAT, attack, block, fight
 from tests.test_engine import card, names, run
@@ -129,6 +132,258 @@ class AttachCase(SpellCase):
 
     def events(self, action):
         return [e for e in self.game.log if e["action"] == action]
+
+
+class CheckedAgainTest(AttachCase):
+    """State-based actions ask rules again what Auras and Equipment may be on only if something has changed since the last check.
+    These don't nap in between, which would hide a stale answer."""
+
+    def again(self):
+        run(self.game.settle())
+
+    def post(self, **effect):
+        self.game.board.post("effect", source=None, timestamp=self.game.state.next_timestamp(), duration="turn", **effect)
+
+    def asked(self):
+        """How often rules are run during a check."""
+        with mock.patch.object(self.game.rules, "run", wraps=self.game.rules.run) as ran:
+            self.again()
+        return ran.call_count
+
+    def test_rules_are_asked_again_only_after_a_change(self):
+        bear = self.put("bear")
+        self.put("strength", on=bear)
+        self.settle()
+        self.game.state.priority = 1
+        self.assertEqual(self.asked(), 0)
+        bear.tapped = True
+        self.assertGreater(self.asked(), 0)
+        self.assertEqual(self.asked(), 0)
+
+    def test_no_rule_reads_who_has_priority(self):
+        for path in [*RULE_FILES.rglob("*.clp"), *(RULE_FILES.parent / "parser").glob("*.py")]:
+            self.assertNotRegex(path.read_text(encoding="utf-8"), r"\(priority ", path.name)
+
+    def test_rules_are_not_asked_again_after_a_change_that_they_do_not_answer_by(self):
+        bear = self.put("bear")
+        strength = self.put("strength", on=bear)
+        self.settle()
+        with mock.patch.object(attachments, "possible_hosts", wraps=attachments.possible_hosts) as asked:
+            bear.tapped = True
+            self.again()
+            self.game.state.players[1].life -= 3
+            self.game.state.step = "main-2"
+            self.again()
+            self.assertEqual(asked.call_count, 0)
+            strength.host = {"object": self.put("elf").id}  # which the last answer didn't have
+            self.again()
+            self.assertGreater(asked.call_count, 0)
+        self.assertEqual(self.here(strength), [True])
+
+    def test_what_a_note_lets_an_aura_enchant_counts(self):
+        """As for Necromancy, which has no enchant fact."""
+        self.new_game(extra="""
+            (defrule necromancy-can-enchant
+               (picking (id ?id) (ability attach) (source ?self))
+               (note (name necromancy) (data ?self ?creature))
+               (permanent (id ?creature) (types $? Creature $?) (left FALSE)) =>
+               (assert (may-pick (for ?id) (object ?creature))))
+            (defrule on-a-bear (logical (turn (step main-1)) (permanent (id ?p) (card odd)) (permanent (id ?on) (card bear))) =>
+               (assert (note (name necromancy) (data ?p ?on))))
+            (defrule on-an-elf (logical (turn (step main-2)) (permanent (id ?p) (card odd)) (permanent (id ?on) (card elf))) =>
+               (assert (note (name necromancy) (data ?p ?on))))""")
+        self.cards["odd"] = aura("Odd")
+        bear, elf = self.put("bear"), self.put("elf")
+        odd = self.put("odd", on=bear)
+        self.settle()
+        self.assertEqual(self.here(odd), [True])
+        odd.host, self.game.state.step = {"object": elf.id}, "main-2"  # only running the rules shows that the note changes
+        self.again()
+        self.assertEqual(self.here(odd), [True])
+        self.game.state.step = "upkeep"
+        self.again()
+        self.assertEqual(self.here(odd), [False])
+
+    def test_no_rule_about_attaching_reads_more_than_is_compared(self):
+        """If this fails, add what the rule reads to attachments._read_to_attach."""
+        slots = {"permanent": {"id", "controller", "left", "types", "subtypes", "keywords"}, "player": {"id"}, "note": {"name", "data"}}
+        functions = {"and", "or", "eq", "neq", "not", "any-of", "right-player", "protected"}  # these only look at what they are given
+        # These are for an ability whose name is never attach.
+        others = {"crew-choices", "teamwork-choices", "room-targets-creature", "oubliette-choices"}
+        fixture = RULE_FILES.parent.parent / "tests" / "fixtures" / "parsed_cards.clp"
+        found = set()
+        for path in [*RULE_FILES.rglob("*.clp"), fixture]:
+            for rule in _split(path.read_text(encoding="utf-8")):
+                picking = re.search(r"\(picking\b((?: *\([^()]*\))*)", rule.split("=>")[0])
+                if not rule.startswith("(defrule") or not picking or "(targeted TRUE)" in picking[1]:
+                    continue
+                name, ability = rule.split()[1], re.search(r"\(ability ([^)]*)\)", picking[1])
+                if name in others or ability and not ability[1].startswith("?") and "attach" not in ability[1].split("|"):
+                    continue
+                found.add(name)
+                when = rule.split("=>")[0]
+                for test in re.findall(r"\(test .*", when):
+                    self.assertLessEqual(set(re.findall(r"\(([a-z][\w-]*)", test)) - {"test"}, functions, name)
+                for kind, body in re.findall(r"\(([a-z][\w-]*)((?:\s*\([^()]*\))+)\)", re.sub(r"\(test .*", "", when)):
+                    if kind in ("picking", "may-pick", "logical", "not", "exists", "and", "or") or kind in STATED:
+                        continue
+                    self.assertIn(kind, slots, name)
+                    self.assertLessEqual(set(re.findall(r"\(([\w-]+)", body)), slots[kind], name)
+                for note in re.findall(r"\(note [^\n]*", when):
+                    self.assertIn(re.search(r"\(name ([\w-]+)\)", note)[1], attachments.ATTACH_NOTES, name)
+        self.assertEqual(found, {"enchant-permanent", "enchant-player", "equipment-goes-on-creatures", "player-protected",
+                                 "protection-from-targeting-and-attaching", "necromancy-can-enchant"})
+
+    def test_702_16c_an_aura_goes_when_its_host_gains_protection(self):
+        for by_hand in (False, True):
+            self.new_game()
+            golem = self.put("golem")
+            strength, sword = self.put("strength", on=golem), self.put("sword", on=golem)
+            self.settle()
+            if by_hand:  # the whiteboard doesn't show this yet
+                golem.granted = ["protection-from-W"]
+            else:
+                self.post(affects=[golem.id], operations={"6": {"add-keywords": ["protection-from-W"]}})
+            self.again()
+            self.assertEqual((self.here(strength), sword.host), ([False], {"object": golem.id}), by_hand)
+
+    def test_702_16d_equipment_comes_off_when_it_becomes_a_colour_its_host_is_protected_from(self):
+        golem = self.put("golem")
+        golem.granted = ["protection-from-W"]
+        sword = self.put("sword", on=golem)
+        self.settle()
+        self.assertEqual(sword.host, {"object": golem.id})
+        self.post(affects=[sword.id], operations={"5": {"set-colors": ["W"]}})
+        self.again(), self.again()  # the first shows rules its new colour, and the second asks with it
+        self.assertIsNone(sword.host)
+
+    def test_702_16d_its_colour_counts_though_nothing_else_has_changed(self):
+        golem = self.put("golem")
+        golem.granted = ["protection-from-W"]
+        sword = self.put("sword", on=golem)
+        self.settle()
+        self.assertEqual(sword.host, {"object": golem.id})
+        self.post(affects=[sword.id], operations={"5": {"set-colors": ["W"]}})
+        self.game.nap()
+        self.again()
+        self.assertIsNone(sword.host)
+
+    def test_704_5m_and_n_attachments_go_when_their_host_is_no_longer_a_creature(self):
+        golem = self.put("golem")
+        strength, sword = self.put("strength", on=golem), self.put("sword", on=golem)
+        self.settle()
+        self.post(affects=[golem.id], operations={"4": {"remove-types": ["Creature"]}})
+        self.again()
+        self.assertEqual((self.here(strength), sword.host), ([False], None))
+
+    def test_704_5m_an_aura_goes_when_control_of_either_changes(self):
+        for moved in ("host", "aura"):
+            self.new_game()
+            golem = self.put("golem")
+            leash = self.put("leash", on=golem)  # enchant creature you control
+            self.settle()
+            (golem if moved == "host" else leash).controller = 1
+            self.again()
+            self.assertEqual(self.here(leash), [False], moved)
+
+    def test_301_5c_equipment_that_becomes_a_creature_comes_off(self):
+        sword = self.put("sword", on=self.put("bear"))
+        self.settle()
+        self.post(affects=[sword.id], operations={"4": {"add-types": ["Creature"]}, "7b": {"power": 1, "toughness": 1}})
+        self.again()
+        self.assertIsNone(sword.host)
+
+    def test_704_5m_an_attachment_moved_since_the_last_check_is_checked(self):
+        mine, theirs = self.put("golem"), self.put("golem", 1)
+        leash = self.put("leash", on=mine)
+        self.settle()
+        leash.host = {"object": theirs.id}
+        self.again()
+        self.assertEqual(self.here(leash), [False])
+
+    def test_704_5m_an_aura_goes_when_its_host_phases_out_or_leaves_without_it(self):
+        for zone in ("phased-out", "exile"):
+            self.new_game()
+            golem = self.put("golem")
+            strength = self.put("strength", on=golem)
+            self.settle()
+            self.game.state.zone("battlefield").remove(golem.id)
+            golem.zone = zone
+            self.game.state.zone(zone).append(golem.id)
+            self.again()
+            self.assertEqual(self.here(strength), [False], zone)
+
+    def test_702_16j_an_aura_goes_when_the_player_it_enchants_gains_protection_from_everything(self):
+        self.new_game(extra="""
+            (defrule haven (happened (action begin-step) (player ?p)) => (assert (note (name player-protected) (data ?p))))""")
+        curse = self.put("curse", on=1)
+        self.settle()
+        self.assertEqual(self.here(curse), [True])
+        self.game.happened("begin-step", step="main-1", player=1)
+        self.game._react()
+        self.again()
+        self.assertEqual(self.here(curse), [False])
+
+    def test_800_4a_an_aura_goes_when_the_player_it_enchants_has_left(self):
+        self.new_game(3)
+        curse = self.put("curse", on=1)
+        self.settle()
+        self.game.state.players[1].lost = True
+        self.again()
+        self.assertEqual(self.here(curse), [False])
+
+    def test_what_rules_make_of_the_turn_counts(self):
+        """No fact about the host has changed when the check begins. Only running the rules shows its protection."""
+        self.new_game(extra="""
+            (defrule late-shelter (logical (turn (step main-2)) (permanent (id ?p) (card golem) (timestamp ?t))) =>
+               (assert (effect (source ?p) (timestamp ?t) (duration source) (affects ?p) (operations layer 6 add-keywords protection-from-W))))""")
+        strength = self.put("strength", on=self.put("golem"))
+        self.settle()
+        self.assertEqual(self.here(strength), [True])
+        self.game.state.step = "main-2"
+        self.again()
+        self.assertEqual(self.here(strength), [False])
+
+    def passes(self):
+        """The first player is offered actions and passes. Stops as the next is offered theirs, with how often attachments were checked."""
+        steps = self.game.priority()
+        next(steps)
+        with mock.patch.object(attachments, "hosts_to_keep", wraps=attachments.hosts_to_keep) as checked:
+            self.assertEqual(steps.send(0).player, 1)
+        return checked.call_count
+
+    def test_704_3_nothing_is_checked_again_when_a_player_only_passed(self):
+        for worn in (False, True):
+            self.new_game()
+            bear = self.put("bear")
+            if worn:
+                self.put("strength", on=bear)
+            self.game.nap()
+            self.assertEqual(self.passes(), 0, worn)
+
+    def test_704_3_what_an_offer_sets_off_is_checked_after_a_pass(self):
+        for worn in (False, True):
+            self.new_game(extra="""
+                (defrule cursed-offer (action (action cast)) (permanent (id ?p) (card golem)) =>
+                   (assert (effect (source ?p) (timestamp 1) (duration turn) (affects ?p) (operations layer 7c toughness -5))))""")
+            golem, bear = self.put("golem"), self.put("bear")
+            if worn:
+                self.put("sword", on=bear)
+            self.put("magnet", zone="hand")
+            self.game.state.players[0].pool = ["W"]
+            self.game.nap()
+            self.passes()
+            self.assertEqual(self.here(golem, bear), [False, True], worn)
+
+    def test_704_3_a_check_that_was_out_of_date_is_made_again_after_a_pass(self):
+        """The check itself shows rules the sword's new colour, too late for what they answered then."""
+        golem = self.put("golem")
+        golem.granted = ["protection-from-W"]
+        sword = self.put("sword", on=golem)
+        self.settle()
+        self.post(affects=[sword.id], operations={"5": {"set-colors": ["W"]}})
+        self.passes()
+        self.assertIsNone(sword.host)
 
 
 class AuraTest(AttachCase):

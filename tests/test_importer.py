@@ -8,10 +8,10 @@ from pathlib import Path
 
 from magic3.importer.__main__ import main, with_playstyle
 from magic3.importer.cards import convert_card
-from magic3.importer.deck import CardsNotFound, build_deck, check_deck
+from magic3.importer.deck import CardsNotFound, build_deck, check_deck, find_tokens
 from magic3.importer.scryfall import Scryfall
 from magic3.importer.sources import (
-    Decklist, DecklistError, Entry, archidekt_deck_id, parse_archidekt, parse_text)
+    Decklist, DecklistError, Entry, archidekt_deck_id, moxfield_link, parse_archidekt, parse_text)
 
 FIXTURES = Path(__file__).parent / "fixtures"
 CARDS = json.loads((FIXTURES / "scryfall_cards.json").read_text(encoding="utf-8"))
@@ -76,6 +76,50 @@ class TextTest(unittest.TestCase):
     def test_empty_list_is_an_error(self):
         with self.assertRaises(DecklistError):
             parse_text("\n# nothing\n", "d")
+
+
+class MoxfieldTest(unittest.TestCase):
+    """The lists that its deck page copies. None of them says which card is the commander."""
+    REST = [f"{letter}-card" for letter in "ABCDEFGHIJKL"]
+
+    def copied(self, *first, rest=REST, after=""):
+        return "\n".join(f"1 {name} (PLST) CN2-{n}" for n, name in enumerate([*first, *rest])) + after
+
+    def commanders(self, text, **how):
+        return [e.name for e in parse_text(text, "d", **how).entries if e.role == "commander"]
+
+    def test_link(self):
+        for url in ("https://moxfield.com/decks/hC4s-vT_1", "www.moxfield.com/decks/hC4s-vT_1/primer", "https://moxfield.com/decks/hC4s-vT_1?x=1"):
+            self.assertEqual(moxfield_link(url), "https://moxfield.com/decks/hC4s-vT_1")
+        for url in ("https://archidekt.com/decks/123", "deck.txt", "https://example.com/?u=moxfield.com/decks/1"):
+            self.assertIsNone(moxfield_link(url))
+
+    def test_copy_for_moxfield_has_the_commander_before_the_sorted_rest(self):
+        self.assertEqual(self.commanders(self.copied("Voja") + "\n\nSIDEBOARD:\n1 Forest (BLB) 279"), ["Voja"])
+        self.assertEqual(self.commanders(self.copied("Tymna", "Thrasios")), ["Tymna", "Thrasios"])
+
+    def test_a_list_in_any_order_has_no_commander_by_guess(self):
+        self.assertEqual(self.commanders(self.copied("Voja", rest=self.REST[::-1])), [])
+        self.assertEqual(self.commanders("1 Voja\n" + "\n".join(f"1 {name}" for name in self.REST)), [])
+
+    def test_when_known_to_be_from_moxfield_the_first_is_the_commander(self):
+        self.assertEqual(self.commanders(self.copied("Aardvark"), moxfield=True), ["Aardvark"])
+
+    def test_plain_text_and_mtgo_have_it_last(self):
+        cards = "\n".join(f"1 {name}" for name in self.REST)
+        deck = parse_text(cards + "\n\nSIDEBOARD:\n1 Forest\n1 Swamp\n\n1 Voja", "d")
+        self.assertEqual(([e.name for e in deck.entries if e.role == "commander"], deck.skipped), (["Voja"], 2))
+        self.assertEqual(self.commanders("87 Forest\n" + cards + "\n\n1 Voja"), ["Voja"])
+        self.assertEqual(self.commanders(cards + "\n\n1 Voja"), [])  # not a whole deck, so it may just be a gap
+
+    def test_arena_names_the_deck_and_leaves_cards_out(self):
+        deck = parse_text("About\nName My deck\n\nCommander\n1 Voja\n\nDeck\n1 Forest\n\nSideboard\n1 Opt", "")
+        self.assertEqual((deck.name, summary(deck), deck.skipped), ("My deck", [("commander", 1, "Voja"), ("main", 1, "Forest")], 1))
+        self.assertIn("Arena", deck.warnings[0])
+
+    def test_two_sided_cards_have_one_slash(self):
+        deck = parse_text("1 Fell the Profane / Fell Mire (MH3) 244\n1 Fire // Ice", "d")
+        self.assertEqual([e.name for e in deck.entries], ["Fell the Profane // Fell Mire", "Fire // Ice"])
 
 
 class ScryfallTest(unittest.TestCase):
@@ -214,6 +258,37 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(caught.exception.missing, {"Tarmogoyff": "Tarmogoyf", "Zzz": "Tarmogoyf"})
 
 
+class TokensTest(unittest.TestCase):
+    BIRD = {"id": "b1", "name": "Bird", "layout": "token", "colors": ["U"], "power": "1", "toughness": "1", "type_line": "Token Creature — Bird"}
+    FOOD = {"id": "f1", "name": "Food", "layout": "token", "colors": [], "type_line": "Token Artifact — Food"}
+
+    def found(self, raw, reply):
+        self.asked = []
+        def fetch(identifiers):
+            self.asked += [i["id"] for i in identifiers]
+            return reply
+        return find_tokens(raw, fetch)
+
+    def test_the_tokens_that_cards_make_are_found_once(self):
+        parts = [{"component": "token", "id": "b1"}, {"component": "combo_piece", "id": "x"}, {"component": "token", "id": "f1"}]
+        found = self.found([{"all_parts": parts}, {"all_parts": parts[:1]}, {}, None], [self.BIRD, self.FOOD])
+        self.assertEqual(self.asked, ["b1", "f1"])
+        self.assertEqual(found, [{"name": "Bird", "scryfallId": "b1", "side": "front", "colors": ["U"], "power": "1", "toughness": "1"},
+                                 {"name": "Food", "scryfallId": "f1", "side": "front", "colors": []}])
+
+    def test_the_same_token_from_two_sets_is_kept_once(self):
+        parts = [{"component": "token", "id": "b1"}, {"component": "token", "id": "b2"}]
+        self.assertEqual(len(self.found([{"all_parts": parts}], [self.BIRD, {**self.BIRD, "id": "b2"}])), 1)
+
+    def test_a_token_with_two_sides_is_two(self):
+        both = {"id": "d1", "name": "Bird // Food", "layout": "double_faced_token", "card_faces": [self.BIRD, self.FOOD]}
+        found = self.found([{"all_parts": [{"component": "token", "id": "d1"}]}], [both])
+        self.assertEqual([(t["name"], t["side"], t["scryfallId"]) for t in found], [("Bird", "front", "d1"), ("Food", "back", "d1")])
+
+    def test_nothing_is_asked_when_no_card_makes_any(self):
+        self.assertEqual((self.found([{}], []), self.asked), ([], []))
+
+
 class CheckTest(unittest.TestCase):
     """Each deck breaks exactly the rule named, so exactly one warning is expected."""
 
@@ -281,6 +356,19 @@ class CommandLineTest(unittest.TestCase):
             with contextlib.redirect_stdout(io.StringIO()) as printed:
                 self.assertEqual(main([str(source), "-o", str(saved)], transport, lambda seconds: None), 0)
         self.assertRegex(printed.getvalue(), r"Rules for \d of \d card faces")
+
+    def test_a_list_copied_from_moxfield_is_pasted(self):
+        def transport(url, body):
+            self.assertNotIn("moxfield", url)
+            return 200, {"data": [CARDS["Tarmogoyf"]], "not_found": []}
+        with tempfile.TemporaryDirectory() as folder:
+            for more, name in (([], "Tarmogoyf"), (["--name", "Goyf deck"], "Goyf deck")):
+                saved = Path(folder) / "deck.json"
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(main(["https://moxfield.com/decks/abc", "--paste", "-o", str(saved), *more], transport, lambda seconds: None,
+                                          paste=lambda: "1 Tarmogoyf (MM3) 1"), 0)
+                deck = json.loads(saved.read_text(encoding="utf-8"))
+                self.assertEqual((deck["name"], deck["source"], deck["commanders"]), (name, "https://moxfield.com/decks/abc", ["tarmogoyf"]))
 
 
 if __name__ == "__main__":

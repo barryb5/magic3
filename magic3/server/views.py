@@ -4,12 +4,14 @@ Nothing is sent unless this file names it: events and their fields are listed in
 field. Something new in the engine is therefore left out until it is added here.
 """
 import re
+from operator import attrgetter
 
 from ..engine.layers import characteristics
 from ..parser.words import CREATURE_TYPES
 from .messages import DecisionRequest
 
 OPEN = {"battlefield", "stack", "graveyard", "command", "phased-out"}  # exile and hands depend on the card and the player
+WATCHER = "watcher"  # stands for a player in all of this: sees every hand and face-down card, but no library
 CARDS = {"object", "source", "host", "attacker", "attacked"}  # fields that hold the ID of an object
 SHOWN = {
     "begin-step": ("player",), "extra-turn": ("player",), "become-day": (), "become-night": (),
@@ -32,6 +34,8 @@ SHOWN = {
     "lose-game": ("player", "reason"), "win-game": ("player",), "draw-game": ("reason",),
 }
 FOR_OPTIONS = {"action": str, "object": int, "player": int}  # what an option may say besides its label
+LAID = attrgetter("face", "doors", "tapped", "ready", "damage", "level", "protector", "color", "kind", "value", "sector",
+                  "card.data", "card.token", "card.commander")  # all that _draw_permanent reads besides the characteristics and counters
 
 
 class Views:
@@ -42,12 +46,16 @@ class Views:
         self.waiting = []  # what has happened since the players were last told
         self.revealed_by, self.revealed = None, set()  # what is resolving, and the cards revealed while it does
         self.exiled = {}  # object ID -> what is or was in exile, and who may look at it if it is face down
+        self.drawn = {}  # object ID -> what its card was last drawn from, and how it was. Only of what was in the last snapshot
+        self.laid = {}  # the same for permanents
         self.commanders = {obj.card.id: (obj.printed["name"], obj.card.owner) for obj in game.state.objects.values()
                            if obj.card and obj.card.commander}
         self._happened, game.happened = game.happened, self._notice
 
     def may_see(self, player, obj):
         """Whether this player may know what this is."""
+        if player == WATCHER:
+            return obj.zone != "library"
         if obj.zone == "hand":
             return obj.card.owner == player
         if obj.zone == "exile":
@@ -88,7 +96,8 @@ class Views:
         if action == "enter-battlefield":
             found["player"] = found["object"].controller  # the engine names its owner
         self.waiting.append({
-            "action": action, "turn": self.game.state.turn, "step": self.game.state.step, "details": details, "found": found,
+            "action": action, "turn": self.game.state.turn, "cycle": self.game.state.cycle,
+            "taken": self.game.state.players[self.game.state.active].turns, "step": self.game.state.step, "details": details, "found": found,
             "names": {field: self._name(found[field]) for field in found if field in CARDS and found[field]}, "open": self._was_revealed(action, details)})
 
     def _was_revealed(self, action, details):
@@ -102,7 +111,7 @@ class Views:
 
     def add_mulligan(self, player, kept):
         """Everyone hears this, but the engine doesn't report it."""
-        self.waiting.append({"action": "keep-hand" if kept else "mulligan", "turn": 0, "step": "setup", "details": {}, "found": {"player": player},
+        self.waiting.append({"action": "keep-hand" if kept else "mulligan", "turn": 0, "cycle": 1, "taken": 0, "step": "setup", "details": {}, "found": {"player": player},
                              "names": {}, "open": False})
 
     def take(self):
@@ -126,7 +135,7 @@ class Views:
 
     def _event(self, player, event):
         details = event["details"]
-        told = {field: event[field] for field in ("action", "turn", "step")}
+        told = {field: event[field] for field in ("action", "turn", "cycle", "taken", "step")}
         for field, value in event["found"].items():
             told[field] = self._shown(player, value, event["names"].get(field)) if field in CARDS else value
         name = {"name": event["names"].get("object")}
@@ -134,7 +143,7 @@ class Views:
             told["object"] = told["object"] or name
         if "from" in details and "to" in details:  # a spell also says where it was cast from, and day what it was before
             origin, to = told["from"], told["to"] = details["from"], details["to"]
-            known = origin in OPEN or origin == "hand" and details["player"] == player \
+            known = origin in OPEN or origin == "hand" and player in (details["player"], WATCHER) \
                 or origin == "exile" and details["was"] in self.exiled and self.may_see(player, self.exiled[details["was"]][0])
             if known:
                 told["object"] = told["object"] or name
@@ -150,25 +159,53 @@ class Views:
         battlefield = set(state.zone("battlefield"))
         effects = [e for e in self.game.board.facts("effect") if e["duration"] != "source" or e["source"] in battlefield]
         now = characteristics(state, effects)
+        before, self.drawn = self.drawn, {}
+        laid, self.laid = self.laid, {}
+        givers = None
+
+        def hasteners(obj):
+            """What gives haste to a creature that came this turn. Working that out takes far longer than all else, and is rarely needed."""
+            nonlocal givers
+            if obj.ready or "Creature" not in now[obj.id]["types"]:
+                return ()
+            if givers is None:
+                givers = {}
+                if any("haste" in e["operations"]["6"].get("add-keywords", ()) for e in effects if "6" in e["operations"]):
+                    characteristics(state, effects, givers)
+            return givers.get((obj.id, "haste"), ())
 
         def cards(zone, owner=None):
-            return [self._card(player, state.objects[id]) for id in state.zone(zone, owner)]
+            return [self._card(player, state.objects[id], before) for id in state.zone(zone, owner)]
         return {
-            "you": player, "turn": state.turn, "step": state.step, "active": state.active, "time": state.time, "initiative": state.initiative, "monarch": state.monarch,
+            "you": None if player == WATCHER else player, "turn": state.turn, "cycle": state.cycle, "turns": [p.turns for p in state.players],
+            "step": state.step, "active": state.active, "time": state.time, "initiative": state.initiative, "monarch": state.monarch,
             "players": [{
                 "id": p.id, "lost": p.lost, "life": p.life, "poison": p.poison, "experience": p.experience, "rad": p.rad, "speed": p.speed,
                 "hand": len(state.zone("hand", p.id)), "library": len(state.library(p.id)), "mana": list(p.pool),
                 "commander_damage": [{"commander": self.commanders[id][0], "owner": self.commanders[id][1], "damage": n}
                                      for id, n in p.commander_damage.items() if id in self.commanders],
                 "command": cards("command", p.id), "graveyard": cards("graveyard", p.id)} for p in state.players],
-            "hand": cards("hand", player), "exile": cards("exile"), "phased_out": cards("phased-out"),
-            "battlefield": [self._permanent(player, obj, now[obj.id]) for obj in state.permanents()],
+            **({"hands": [cards("hand", p.id) for p in state.players]} if player == WATCHER else {"hand": cards("hand", player)}), "exile": cards("exile"), "phased_out": cards("phased-out"),
+            "battlefield": [self._permanent(player, obj, now[obj.id], hasteners(obj), laid) for obj in state.permanents()],
             "stack": [self._on_stack(player, state.objects[id]) for id in state.zone("stack")],  # the last is the top
             "combat": [self._attack(player, id, attack) for id, attack in state.attacks.items() if id in state.objects]}
 
-    def _card(self, player, obj):
+    def _card(self, player, obj, before):
+        """A card outside the battlefield. Most stay as they were in the last snapshot, so that one is used again, as nobody changes
+        it. Other players who may see a card see the same of it, unless it is face down. Its zone matters only to a Room, which
+        is never both here and on the battlefield."""
         if not self.may_see(player, obj):
             return {"face_down": True, "owner": obj.card.owner}
+        if obj.down or obj.bestowed or obj.copies or obj.words:  # rare here, and some of these are changed in place
+            return self._draw_card(player, obj)
+        drawn_from = obj.face, tuple(obj.counters.items())  # in their order, as they are shown in it
+        drawn = before.get(obj.id)
+        if drawn is None or drawn[0] != drawn_from:
+            drawn = drawn_from, self._draw_card(player, obj)
+        self.drawn[obj.id] = drawn
+        return drawn[1]
+
+    def _draw_card(self, player, obj):
         card = {"id": obj.id, "owner": obj.card.owner, **_side(obj.printed), "name": self._name(obj), **self._beneath(player, obj, obj.controller)}
         others = [face for face in obj.data["faces"] if face["name"] not in obj.printed["name"]]
         if others:
@@ -181,19 +218,36 @@ class Views:
         """What a face-down spell or permanent really is, for whoever controls it (rule 708.5)."""
         if not obj.down:
             return {}
-        return {"face_down": True, **({"beneath": _side(obj.beneath)} if player == controller else {})}
+        return {"face_down": True, **({"beneath": _side(obj.beneath)} if player in (controller, WATCHER) else {})}
 
-    def _permanent(self, player, obj, now):
+    def _permanent(self, player, obj, now, hasteners, before):
+        """Most permanents stay as they were in the last snapshot too. Not used again are those that show something of another object,
+        or not the same to everybody, or that have a list which may be changed in place."""
+        if hasteners or obj.host or obj.down or obj.bestowed or obj.copies or obj.words:
+            return self._draw_permanent(player, obj, now, hasteners)
+        drawn_from = LAID(obj), tuple(obj.counters.items()), now
+        drawn = before.get(obj.id)
+        if drawn is None or drawn[0] != drawn_from:
+            drawn = drawn_from, self._draw_permanent(player, obj, now)
+        self.laid[obj.id] = drawn
+        return drawn[1]
+
+    def _draw_permanent(self, player, obj, now, hasteners=()):
         kinds = now["subtypes"]
-        if len(CREATURE_TYPES & set(kinds)) == len(CREATURE_TYPES):
+        if len(kinds) >= len(CREATURE_TYPES) and len(CREATURE_TYPES & set(kinds)) == len(CREATURE_TYPES):
             kinds = [kind for kind in kinds if kind not in CREATURE_TYPES] + ["(every creature type)"]
+            now = {**now, "subtypes": kinds}
         seen = {"id": obj.id, "name": self._name(obj), "owner": obj.card.owner, "controller": now["controller"],
-                "type": _type_line({**now, "subtypes": kinds}), "colors": list(now["colors"]), "keywords": list(dict.fromkeys(now["keywords"])),
+                "type": _type_line(now), "colors": list(now["colors"]), "keywords": list(dict.fromkeys(now["keywords"])),
                 "text": obj.printed["oracleText"], "tapped": obj.tapped, "damage": obj.damage, "counters": _counters(obj),
                 "token": obj.card.token, "commander": obj.card.commander, "sick": "Creature" in now["types"] and not obj.ready,
                 **self._beneath(player, obj, now["controller"])}
         if "Creature" in now["types"]:
             seen.update({"power": now["power"], "toughness": now["toughness"]})
+        if seen["sick"] and (names := [name for id in hasteners if (name := self._giver(player, id))]):
+            seen["haste_from"] = list(dict.fromkeys(names))
+        if obj.card.token and obj.printed.get("power"):
+            seen["printed_size"] = f"{obj.printed['power']['value']}/{obj.printed['toughness']['value']}"
         if obj.host:
             seen["attached_to"] = self._target(player, obj.host)
         if "Class" in kinds:
@@ -203,6 +257,13 @@ class Views:
         if chosen := [value for value in (obj.color, obj.kind, obj.value, obj.sector) if value is not None]:
             seen["chosen"] = chosen
         return seen
+
+    def _giver(self, player, id):
+        """The name of the card behind an effect, if this player may know it."""
+        obj = self._find(id)
+        if obj and not obj.card:
+            obj = self._find(obj.ability.get("source"))
+        return self._name(obj) if obj and obj.card and self.may_see(player, obj) else None
 
     def _on_stack(self, player, obj):
         seen = {"id": obj.id, "name": self._name(obj), "controller": obj.controller,

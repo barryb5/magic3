@@ -227,6 +227,45 @@ class BotTest(unittest.TestCase):
 
     # --- Attacking and blocking ---
 
+    # --- What a permanent has done so far ---
+
+    def hurt(self, source, amount, player=0, times=1):
+        for _ in range(times):
+            self.game.happened("damage", source=source.id, player=player, amount=amount, combat=True, by=1)
+            self.game.happened("lose-life", player=player, amount=amount)
+
+    def test_removal_hits_what_has_done_the_most_damage(self):
+        self.lands(3)
+        big, busy = self.put(1, pt=(5, 5)), self.put(2, pt=(3, 3))
+        target = lambda: self.ask("target", *[("", {"object": o.id}) for o in (big, busy)], prompt=f"Target 1 for {kill.printed['name']}")["object"]
+        kill = self.put(0, "Sorcery", text="Destroy target creature.", zone="stack")
+        self.assertEqual(target(), big.id)
+        self.hurt(busy, 3)
+        self.assertEqual(target(), busy.id)
+
+    def test_damage_to_anyone_counts_but_not_to_its_own_controller_or_to_creatures(self):
+        mine, other = self.put(1, pt=(2, 2)), self.put(1, pt=(2, 2))
+        before = self.bot.worth(mine)
+        self.hurt(mine, 4, player=1)
+        self.game.happened("damage", source=mine.id, object=other.id, amount=4, combat=False, by=1, excess=0)
+        self.assertEqual(self.bot.worth(mine), before)
+        self.hurt(mine, 4, player=2)
+        self.assertEqual(self.bot.worth(mine), before + 4)
+
+    def test_what_it_does_each_turn_cycle_matters_and_not_the_total(self):
+        slow, fast = self.put(1, pt=(2, 2)), self.put(1, pt=(2, 2))
+        players = len(self.game.state.players)
+        self.game.state.turn = 1 + 4 * players
+        slow.entered, fast.entered = 1, 1 + 3 * players
+        self.hurt(slow, 4), self.hurt(fast, 4)
+        self.assertEqual(self.bot.worth(fast) - self.bot.worth(slow), 3)
+
+    def test_a_record_counts_for_only_so_much(self):
+        giant = self.put(1, pt=(2, 2))
+        before = self.bot.worth(giant)
+        self.hurt(giant, 500)
+        self.assertEqual(self.bot.worth(giant), before + 12)
+
     def attacks(self, *creatures, attacked=None):
         """Whom each of these attacks, or None."""
         self.bot.last = None
@@ -252,6 +291,45 @@ class BotTest(unittest.TestCase):
     def test_it_attacks_the_player_who_cannot_block(self):
         bear = self.put(0, pt=(2, 2))
         self.put(1, pt=(4, 4))
+        self.assertEqual(self.attacks(bear), [2])
+
+    def combat(self, attacker, *then, defender=2, attacked=None, turn=9):
+        """An attack earlier this turn, and what came of it."""
+        attack = {"action": "attack", "object": attacker.id, "by": 0, "defender": defender, **({"attacked": attacked} if attacked else {"player": defender})}
+        self.game.log += [{"turn": turn, "step": "declare-attackers", **e} for e in ({"action": "begin-step"}, attack)] + [{"turn": turn, "step": "combat-damage", **e} for e in then]
+
+    def test_it_stops_attacking_when_that_keeps_coming_to_nothing(self):
+        """All combat damage is prevented this turn, say, and something gives another combat each time."""
+        bear = self.put(0, pt=(2, 2))
+        self.put(1, pt=(4, 4))
+        self.combat(bear)
+        self.assertEqual(self.attacks(bear), [2])
+        self.combat(bear)
+        self.assertEqual(self.attacks(bear), [None])
+
+    def test_another_player_may_still_be_worth_attacking(self):
+        bear = self.put(0, pt=(2, 2))
+        self.combat(bear), self.combat(bear)
+        self.assertEqual(self.attacks(bear), [1])
+
+    def test_attacks_of_an_earlier_turn_do_not_count(self):
+        bear = self.put(0, pt=(2, 2))
+        self.put(1, pt=(4, 4))
+        self.combat(bear, turn=5), self.combat(bear)
+        self.assertEqual(self.attacks(bear), [2])
+
+    def test_an_attack_that_did_something_was_worth_it(self):
+        bear, walker = self.put(0, pt=(2, 2)), self.put(2, "Planeswalker")
+        self.put(1, pt=(4, 4))
+        hit = {"action": "damage", "source": bear.id, "amount": 2, "combat": True, "by": 0}
+        gone = {"action": "move", "object": 99, "was": 98, "player": 2, "from": "battlefield", "to": "graveyard"}
+        for came in ({**hit, "player": 2}, gone, {"action": "draw-card", "player": 0}):
+            with self.subTest(came["action"]):
+                self.game.log.clear()
+                self.combat(bear), self.combat(bear), self.combat(bear, came)
+                self.assertEqual(self.attacks(bear), [2])
+        self.game.log.clear()
+        self.combat(bear), self.combat(bear, {**hit, "object": walker.id}, attacked=walker.id)
         self.assertEqual(self.attacks(bear), [2])
 
     def test_a_flyer_passes_over_ground_creatures(self):
@@ -385,6 +463,12 @@ class BotTest(unittest.TestCase):
     def fight(self, attacker, *blockers, step="declare-blockers"):
         self.game.state.step = step
         self.game.state.attacks = {attacker.id: Attack(1 - attacker.controller, blocked=bool(blockers), blockers=[b.id for b in blockers])}
+
+    def test_with_little_life_it_still_makes_others_lose_life(self):
+        self.game.state.players[0].life = 5
+        for prompt, accepts in (("Have that player lose 1 life?", True), ("Pay 2 life?", False)):
+            picked = self.ask("offer", ("Yes", {"accept": True}), ("No", {"accept": False}), prompt=prompt)
+            self.assertEqual(picked["accept"], accepts, prompt)
 
     def test_a_fog_only_when_the_attack_would_kill(self):
         self.lands(3)

@@ -4194,5 +4194,44 @@
       ],
       "extra": {}
     }
-  }
+  },
+  "tokens": [
+    {
+      "name": "Zombie",
+      "scryfallId": "935d1421-0d26-468f-aa86-488b0ba25e77",
+      "side": "front",
+      "colors": [
+        "B"
+      ],
+      "power": "2",
+      "toughness": "2"
+    },
+    {
+      "name": "Treasure",
+      "scryfallId": "b4f61b5e-9c53-40b1-b93e-3ffa351ff052",
+      "side": "front",
+      "colors": []
+    },
+    {
+      "name": "Elemental",
+      "scryfallId": "8ba20bb4-a476-448d-bb39-23f8dd59e5a8",
+      "side": "front",
+      "colors": [
+        "R",
+        "U"
+      ],
+      "power": "4",
+      "toughness": "4"
+    },
+    {
+      "name": "Bird",
+      "scryfallId": "2a3d4bf9-2107-4686-8df5-cd7c934d0691",
+      "side": "front",
+      "colors": [
+        "U"
+      ],
+      "power": "2",
+      "toughness": "2"
+    }
+  ]
 }

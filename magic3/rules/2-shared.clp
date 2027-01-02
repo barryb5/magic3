@@ -692,6 +692,54 @@
    =>
    (this-turn combat-damage ?p))
 
+(defrule this-turn-combat-damage-by-assassin-or-commander
+   (happened (action damage) (combat TRUE) (player ?p&~nil) (source ?s))
+   (permanent (id ?s) (controller ?c) (subtypes $?subtypes) (commander ?commander))
+   (test (or (eq ?commander TRUE) (member$ Assassin ?subtypes)))
+   =>
+   (this-turn freerunning ?c))
+
+(defrule this-turn-attacked-player
+   (happened (action attack) (by ?by) (player ?p&~nil))
+   =>
+   (assert (note (name attacked-player) (data ?by ?p) (duration turn))))
+
+; (note (name life-lost) (data ?player ?event ?amount) (duration turn)), once for each time. These come first, so that a trigger can
+; tell whether something had already happened by the event it is about.
+(defrule this-turn-life-lost
+   (declare (salience 100))
+   (happened (id ?event) (action lose-life) (player ?p&~nil) (amount ?amount))
+   =>
+   (assert (note (name life-lost) (data ?p ?event ?amount) (duration turn))))
+
+; How much life this player has lost this turn
+(deffunction life-lost (?player)
+   (bind ?total 0)
+   (do-for-all-facts ((?n note)) (and (eq ?n:name life-lost) (eq (nth$ 1 ?n:data) ?player))
+      (bind ?total (+ ?total (nth$ 3 ?n:data))))
+   ?total)
+
+; (note (name drew-in-step) (data ?player ?nth ?event) (duration turn)), for each card a player draws in a draw step of theirs, the nth of the turn
+(defrule this-turn-drew-in-step
+   (declare (salience 100))
+   (happened (id ?event) (action draw-card) (player ?p))
+   (turn (step draw) (active ?p) (nth ?nth))
+   =>
+   (assert (note (name drew-in-step) (data ?p ?nth ?event) (duration turn))))
+
+; "They can't gain life this turn", from (note (name no-life-gain) (data ?player))
+(defrule no-life-gain
+   (note (name no-life-gain) (data ?p))
+   ?line <- (todo (action gain-life) (player ?p))
+   =>
+   (retract ?line))
+
+; Whether this spell or permanent has a card type of a card that ?self exiled
+(deffunction shares-type-with-exiled (?object ?self)
+   (bind ?exiled (exiled-with ?self))
+   (any-factp ((?f permanent stack-item) (?z zone-card))
+      (and (eq ?f:id ?object) (member$ ?z:id ?exiled) (any-of ?f:types ?z:types))))
+
 ; --- The monarch. Its abilities have no source, and belong to whoever was the monarch as they triggered (rule 724.2). ---
 
 (defrule monarch-draws

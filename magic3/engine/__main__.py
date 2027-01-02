@@ -1,6 +1,6 @@
 """Watch the engine play:  python3 -m magic3.engine decks/apology-tour-deck.json
 
-Every seat plays the same deck, with a bot for the playstyle its file names: aggro, control, value or big-spells.
+Every seat plays the same deck, with a bot for the playstyle its file names: aggro, control, value, big-spells, tribal or punisher.
 A card whose text has no rules yet can't be played, so this says little about how good the deck is.
 """
 import argparse

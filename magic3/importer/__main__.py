@@ -1,4 +1,8 @@
-"""Import a deck: python -m magic3.importer <Archidekt link or text file> [-o deck.json]"""
+"""Import a deck:  python -m magic3.importer <Archidekt link or text file> [-o deck.json]
+
+Moxfield refuses programs, so copy the list on the deck's page (More, Download / Export, Copy for Moxfield), then:
+python -m magic3.importer <Moxfield link> --paste
+"""
 import argparse
 import json
 import sys
@@ -7,12 +11,30 @@ from pathlib import Path
 
 from ..bot.styles import STYLES
 from ..engine.rules import describe_coverage
-from .deck import CardsNotFound, build_deck, card_key, check_deck
+from .deck import CardsNotFound, build_deck, card_key, check_deck, find_tokens
 from .scryfall import ApiError, Scryfall, http_json
-from .sources import DecklistError, archidekt_deck_id, parse_archidekt, parse_text
+from .sources import DecklistError, archidekt_deck_id, moxfield_link, parse_archidekt, parse_text
 
 
-def load_decklist(source, transport):
+def clipboard():
+    import tkinter  # only needed here, and not every Python has it
+    window = tkinter.Tk()
+    window.withdraw()
+    try:
+        return window.clipboard_get()
+    except tkinter.TclError:
+        raise DecklistError("There is no text on the clipboard.") from None
+    finally:
+        window.destroy()
+
+
+def load_decklist(source, transport, paste=None):
+    link = moxfield_link(source)
+    if paste:
+        return parse_text(paste(), "", link or source, moxfield=bool(link))
+    if link:
+        raise DecklistError("Moxfield doesn't let programs read its decks. On the deck's page, choose More, Download / Export, then "
+                            "Copy for Moxfield, and run this again with --paste at the end.")
     deck_id = archidekt_deck_id(source)
     if deck_id is not None:
         status, reply = transport(f"https://archidekt.com/api/decks/{deck_id}/", None)
@@ -20,7 +42,7 @@ def load_decklist(source, transport):
             raise ApiError(f"Archidekt returned {status}: {reply.get('error', 'no details')}")
         return parse_archidekt(reply)
     if "://" in source:
-        raise DecklistError("Only Archidekt deck links are supported. For other sites, export the deck as text.")
+        raise DecklistError("Only Archidekt and Moxfield deck links are supported. For other sites, export the deck as text.")
     path = Path(source)
     return parse_text(path.read_text(encoding="utf-8-sig"), path.stem, path.name)
 
@@ -34,18 +56,23 @@ def with_playstyle(deck, style, before):
     return {**{k: v for k, v in deck.items() if k != "cards"}, "playstyle": style, **cards}
 
 
-def main(argv=None, transport=http_json, sleep=time.sleep):
+def main(argv=None, transport=http_json, sleep=time.sleep, paste=clipboard):
     parser = argparse.ArgumentParser(prog="python -m magic3.importer", description="Import a Commander deck.")
-    parser.add_argument("source", help="Archidekt deck link, or a text file with one card per line")
+    parser.add_argument("source", help="Archidekt or Moxfield deck link, or a text file with one card per line")
+    parser.add_argument("--paste", action="store_true", help="take the list from the clipboard, as for Moxfield decks")
+    parser.add_argument("--name", help="what to call the deck (default: its name there, or its commander's)")
     parser.add_argument("-o", "--output", type=Path, help="file to write (default: decks/<deck name>.json)")
     parser.add_argument("--playstyle", choices=sorted(STYLES), help="how bots should play it (default: as before, or for value)")
     args = parser.parse_args(argv)
     try:
-        decklist = load_decklist(args.source, transport)
+        decklist = load_decklist(args.source, transport, paste if args.paste else None)
+        decklist.name = args.name or decklist.name or next((e.name for e in decklist.entries if e.role == "commander"), "deck")
         scryfall = Scryfall(transport, sleep)
         raw_cards = scryfall.fetch(
             [{"id": e.scryfall_id} if e.scryfall_id else {"name": e.name} for e in decklist.entries])
         deck = build_deck(decklist, raw_cards, scryfall.suggest)
+        if tokens := find_tokens(raw_cards, scryfall.fetch):
+            deck["tokens"] = tokens
         path = args.output or Path("decks") / f"{card_key(deck['name']) or 'deck'}.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         before = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
@@ -59,7 +86,7 @@ def main(argv=None, transport=http_json, sleep=time.sleep):
     print(f"{deck['name']}: {total} cards, {len(deck['cards'])} different")
     print("Commander:", ", ".join(deck["cards"][key]["name"] for key in deck["commanders"]) or "none")
     if decklist.skipped:
-        print(f"Skipped {decklist.skipped} cards listed outside the deck, such as a maybeboard.")
+        print(f"Skipped {decklist.skipped} card{'s' * (decklist.skipped != 1)} listed outside the deck, such as a maybeboard.")
     for warning in decklist.warnings + check_deck(deck):
         print("Warning:", warning)
     print(*describe_coverage(deck), sep="\n")

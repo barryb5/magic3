@@ -13,7 +13,7 @@ from ..bot.styles import bot_for
 from ..engine.game import Game
 from . import messages
 from .messages import Events, GameOver, Joined, Rejected, Snapshot, Waiting
-from .views import Views
+from .views import WATCHER, Views
 
 
 @dataclass
@@ -38,6 +38,7 @@ class Table:
         self.decks = decks
         self.seats = [Seat(secrets.token_urlsafe(16), taken=n >= len(decks) - bots) for n in range(len(decks))]
         self.bots = bots
+        self.watcher, self.shown = None, 0  # who watches, if only bots play, and how many Events messages it has been sent
         self.sitting = {}  # client -> its seat's number
         self.open = None  # the DecisionRequest that a client must answer
         self.over = None  # the GameOver message, once it is
@@ -67,6 +68,12 @@ class Table:
         """The client has gone. Its seat waits for it."""
         if (number := self.sitting.pop(client, None)) is not None:
             self.seats[number].client = None
+
+    def watch(self, client):
+        """Sends this client all that happens, and what the table looks like after it. It sees every hand, so only bots may play."""
+        if self.bots < len(self.seats) or self.started:
+            raise ValueError("only a game between bots can be watched, from its start")
+        self.watcher = client
 
     def _refuse(self, client, reason):
         player = self.sitting.get(client)
@@ -168,6 +175,10 @@ class Table:
             if not self._is_bot(number) and (events := self.views.events(number, happened)):
                 seat.told += 1
                 self._tell(number, Events(seat.told, events))
+        if self.watcher and (events := self.views.events(WATCHER, happened)):
+            self.shown += 1
+            self._tell_watcher(Events(self.shown, events))
+            self._tell_watcher(Snapshot(self.shown, self.views.snapshot(WATCHER)))
         if self.game.decision is None:
             winner = self.game.winner
             self._finish(GameOver(winner, "The game is a draw." if winner is None else f"Player {winner} wins."))
@@ -193,6 +204,16 @@ class Table:
         self.open, self.over = None, message
         for number in range(len(self.seats)):
             self._tell(number, message)
+        if self.watcher:
+            self._tell_watcher(message)
+
+    def _tell_watcher(self, message):
+        """A watcher with a `take` gets the message itself, which it must not change or keep. Making JSON of every picture of the
+        table and reading it back took longer than making the picture."""
+        if take := getattr(self.watcher, "take", None):
+            take(message)
+        else:
+            self.watcher.send(messages.encode(message))
 
     def _tell(self, number, message):
         if client := self.seats[number].client:

@@ -10,7 +10,7 @@ from pathlib import Path
 from magic3.importer.deck import card_key
 from magic3.server.messages import Join, Look
 from magic3.server.table import Local, Table
-from magic3.server.views import Views
+from magic3.server.views import WATCHER, Views
 from tests.test_engine import card, new_game, run
 from tests.test_server import Policy, seated
 
@@ -63,6 +63,147 @@ class SnapshotTest(ViewCase):
         seen = self.find(self.views.snapshot(0)["battlefield"], "Target")
         self.assertEqual((seen["power"], seen["toughness"], seen["damage"], seen["tapped"]), (5, 5, 1, True))
         self.assertEqual((seen["counters"], seen["keywords"], seen["controller"]), ({"+1/+1": 2}, ["flying"], 1))
+
+    def test_a_card_is_drawn_again_only_when_it_changes(self):
+        """A snapshot uses cards of the one before, so whatever changes one in the same zone must show."""
+        obj = self.put(0, "Front", "exile")
+        obj.card.data["faces"].append(card("Back", "Creature", text="Protection from red")["faces"][0])
+        shown = lambda: self.views.snapshot(0)["exile"][0]
+        first = shown()
+        self.assertEqual((first["name"], first["other_side"]["name"], "counters" in first), ("Front", "Back", False))
+        self.assertIs(shown(), first)
+        obj.counters["time"] = 2
+        self.assertEqual(shown()["counters"], {"time": 2})
+        obj.counters["time"] -= 1
+        self.assertEqual(shown()["counters"], {"time": 1})
+        obj.counters["age"] = 1
+        self.assertEqual(list(shown()["counters"]), ["time", "age"])
+        del obj.counters["time"]
+        obj.counters["time"] = 1
+        self.assertEqual(list(shown()["counters"]), ["age", "time"])
+        obj.face = 1
+        self.assertEqual((shown()["name"], shown()["other_side"]["name"]), ("Back", "Front"))
+        obj.words.append({"kind": "color", "old": "red", "new": "blue", "duration": None})
+        self.assertEqual(shown()["text"], "Protection from blue")
+        obj.copies.append({"data": card("Double", "Creature"), "duration": None})
+        self.assertEqual(shown()["name"], "Double")
+        obj.copies.clear()
+        obj.words.clear()
+        self.assertEqual(shown()["name"], "Back")
+
+    def test_a_card_drawn_for_one_player_stays_hidden_from_the_others(self):
+        self.put(0, "Mine", "hand")
+        secret = self.put(0, "Secret", "phased-out")
+        secret.down = "morph"
+        for player in (0, 1, WATCHER, 2, 0):
+            view = self.views.snapshot(player)
+            self.assertEqual("Secret" in json.dumps(view), player in (0, WATCHER))
+            self.assertEqual("Mine" in json.dumps(view), player in (0, WATCHER))
+
+    def test_only_cards_of_the_last_snapshot_are_kept(self):
+        obj = self.put(0, "Mine", "graveyard")
+        self.views.snapshot(0)
+        self.assertIn(obj.id, self.views.drawn)
+        moved = self.game.state.move(obj, "exile")
+        self.views.snapshot(0)
+        self.assertIn(moved.id, self.views.drawn)
+        self.assertNotIn(obj.id, self.views.drawn)
+
+    def test_a_permanent_is_drawn_again_only_when_it_changes(self):
+        """Each change must show at once, and nothing else may be drawn again. What is drawn with nothing kept is always right."""
+        obj, other = self.put(0, "Front", "battlefield", text="Destroy target red creature."), self.put(1, "Other", "battlefield")
+        self.put(1, "Host", "battlefield")
+        host = self.put(1, "Second host", "battlefield")
+        lord = self.put(1, "Lord", "battlefield")
+        obj.card.data["faces"].append(card("Back", "Enchantment", text="Flying")["faces"][0])
+
+        def shown():
+            view = self.views.snapshot(0)["battlefield"]
+            kept, self.views.laid = self.views.laid, {}
+            self.assertEqual(json.dumps(view), json.dumps(self.views.snapshot(0)["battlefield"]))  # as JSON, as the order of counters counts
+            self.views.laid = kept
+            return self.find(view, "Other"), next(c for c in view if c["id"] == obj.id)
+        still, last = shown()
+        self.assertIs(shown()[1], last)
+
+        def changes(change, *args):
+            nonlocal last
+            change(*args)
+            same, now = shown()
+            self.assertIs(same, still)
+            self.assertNotEqual(json.dumps(now), json.dumps(last), args)
+            last = now
+        for name, value in (("tapped", True), ("damage", 1), ("ready", False), ("ready", True), ("protector", 2), ("color", "red"), ("kind", "Elf"),
+                            ("value", 3), ("sector", "alpha"), ("controller", 1), ("face", 1), ("face", 0), ("host", {"object": host.id}),
+                            ("host", None), ("down", "morph"), ("down", None)):
+            changes(setattr, obj, name, value)
+        for name, many in (("time", 2), ("time", 1), ("+1/+1", 1)):
+            changes(obj.counters.__setitem__, name, many)
+        del obj.counters["time"]
+        changes(obj.counters.__setitem__, "time", 1)  # the same ones in another order
+        changes(obj.words.append, {"kind": "color", "old": "red", "new": "blue", "duration": None})
+        changes(obj.copies.append, {"data": card("Double", "Creature"), "duration": None})
+        changes(obj.copies.clear)
+        changes(obj.words.clear)
+        changes(lambda: self.game.board.post("effect", source=lord.id, timestamp=99, duration="source", affects={"name": "Front"},
+                                             operations={"6": {"add-keywords": ["flying"]}}))
+        changes(self.game.state.move, lord, "graveyard")
+
+    def test_a_class_and_a_room_are_drawn_again_as_they_open(self):
+        group = self.put(0, "Group", "battlefield", "Enchantment", subtypes=["Class"], pt=None)
+        level = lambda: self.find(self.views.snapshot(0)["battlefield"], "Group")["level"]
+        self.assertEqual(level(), 1)
+        group.level = 2
+        self.assertEqual(level(), 2)
+        data = card("Hall", "Enchantment", text="Flying", subtypes=["Room"], layout="split")
+        data["faces"].append(card("Cellar", "Enchantment", text="Trample", subtypes=["Room"])["faces"][0])
+        room = self.game.state.add_card(0, "hall", data, "battlefield")
+        for doors, name in (((), "a locked Room"), ((0,), "Hall"), ((1,), "Cellar"), ((0, 1), "Hall // Cellar")):
+            room.doors = doors
+            self.assertIn(name, [c["name"] for c in self.views.snapshot(0)["battlefield"]])
+
+    def test_an_attachment_names_its_host_as_it_is_now(self):
+        host, aura = self.put(0, "Front", "battlefield"), self.put(0, "Wings", "battlefield", "Enchantment", subtypes=["Aura"], pt=None)
+        host.card.data["faces"].append(card("Back", "Creature")["faces"][0])
+        aura.host = {"object": host.id}
+        on = lambda: self.find(self.views.snapshot(0)["battlefield"], "Wings")["attached_to"]["name"]
+        self.assertEqual(on(), "Front")
+        host.face = 1
+        self.assertEqual(on(), "Back")
+
+    def test_where_haste_comes_from_follows_the_effects(self):
+        obj, giver = self.put(0, "Runner", "battlefield"), self.put(1, "Giver", "battlefield")
+        obj.ready = False
+        source = lambda player=0: self.find(self.views.snapshot(player)["battlefield"], "Runner").get("haste_from")
+        self.assertIsNone(source())
+        effect = self.game.board.post("effect", source=giver.id, timestamp=99, duration="source", affects={"name": "Runner"},
+                                      operations={"6": {"add-keywords": ["haste"]}})
+        self.assertEqual(source(), ["Giver"])
+        giver.down = "morph"
+        self.assertEqual(source(1), ["a face-down creature"])
+        giver.down = None
+        self.assertEqual(source(), ["Giver"])
+        obj.ready = True
+        self.assertIsNone(source())
+        obj.ready = False
+        self.assertEqual(source(), ["Giver"])
+        self.game.board.erase(effect)
+        self.assertIsNone(source())
+
+    def test_a_permanent_drawn_for_one_player_stays_hidden_from_the_others(self):
+        secret = self.put(0, "Secret", "battlefield")
+        self.views.snapshot(1)
+        secret.down = "morph"
+        for player in (0, 1, WATCHER, 2, 0):
+            self.assertEqual("Secret" in json.dumps(self.views.snapshot(player)), player in (0, WATCHER))
+
+    def test_only_permanents_of_the_last_snapshot_are_kept(self):
+        obj = self.put(0, "Mine", "battlefield")
+        self.views.snapshot(0)
+        self.assertIn(obj.id, self.views.laid)
+        self.game.state.move(obj, "graveyard")
+        self.views.snapshot(0)
+        self.assertNotIn(obj.id, self.views.laid)
 
     def test_attachments_the_stack_and_combat(self):
         host, blocker = self.put(0, "Host", "battlefield"), self.put(1, "Wall", "battlefield")
@@ -137,7 +278,7 @@ class EventTest(ViewCase):
     def test_an_unknown_event_or_field_is_not_sent(self):
         self.game.happened("new-thing", player=0, card="secret")
         self.game.happened("shuffle", player=0, card="secret")
-        self.assertEqual(self.told(1), [{"action": "shuffle", "turn": 5, "step": "main-1", "player": 0}])
+        self.assertEqual(self.told(1), [{"action": "shuffle", "turn": 5, "cycle": 1, "taken": 0, "step": "main-1", "player": 0}])
 
     def test_everyone_hears_that_a_text_changed_and_can_read_it(self):
         obj = self.put(0, "Known", "battlefield", text="Protection from black")

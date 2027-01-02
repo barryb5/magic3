@@ -51,27 +51,45 @@ class Fact:
         return f"({self.kind} {' '.join(f'({k} {v})' for k, v in self.fields.items())})"
 
 
+class Offer(dict):
+    """The fields of an action fact that the engine posts again each time it offers the same thing. They are never edited, so the
+    key by which rules.py finds what it sent CLIPS for them before is kept here."""
+    __slots__ = ("key",)
+
+    def __init__(self, **fields):
+        super().__init__(fields)
+        self.key = repr(self)
+
+
 class Whiteboard:
     def __init__(self):
         self.writer = ENGINE  # the rule now firing, or the engine
         self.on_edit = None  # called with (writer, verb, fact), for tracing
         self._facts = {}  # kind -> {fact id: fact}
+        self.touched = {}  # fact id -> each fact posted, changed or erased since rules.py last sent CLIPS the changes
         self._ids = itertools.count(1)
 
     def facts(self, kind):
-        return list(self._facts.get(kind, {}).values())
+        found = self._facts.get(kind)
+        return list(found.values()) if found else []
+
+    def versions(self, but):
+        """The ID and version of every fact that isn't of the kind `but`. While these stay the same, so do the facts."""
+        return [(id, fact.version) for kind, facts in self._facts.items() if kind != but for id, fact in facts.items()]
 
     def has(self, fact):
         return fact.id in self._facts.get(fact.kind, {})
 
     def post(self, kind, **fields):
         self._check(kind)
+        if (facts := self._facts.get(kind)) is None:
+            facts = self._facts[kind] = {}
         if kind != "todo":  # like CLIPS, an exact duplicate is not added twice
-            for fact in self.facts(kind):
+            for fact in facts.values():
                 if fact.fields == fields:
                     return fact
         fact = Fact(next(self._ids), kind, fields)
-        self._facts.setdefault(kind, {})[fact.id] = fact
+        facts[fact.id] = self.touched[fact.id] = fact
         self._report("add", fact)
         return fact
 
@@ -79,11 +97,13 @@ class Whiteboard:
         self._check(fact.kind)
         fact.fields = {**fact.fields, **fields}
         fact.version += 1
+        self.touched[fact.id] = fact
         self._report("rewrite", fact)
 
     def erase(self, fact):
         self._check(fact.kind)
         self._facts[fact.kind].pop(fact.id, None)
+        self.touched[fact.id] = fact
         self._report("erase", fact)
 
     def clear(self, kind):

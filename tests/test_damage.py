@@ -78,6 +78,22 @@ class PlaneswalkerTest(PermanentCase):
         run(self.game.priority(), "[-3]")
         self.assertEqual((self.alive(jace), self.life()[0]), ([False], 45))
 
+    def test_704_5i_a_planeswalker_is_noticed_as_soon_as_there_is_one(self):
+        """What is in play is kept between checks. Nothing naps in between, which would hide a stale answer."""
+        self.game.nap()
+        run(self.game.settle())
+        jace = self.game.state.add_card(0, "walker", walker(), "battlefield")
+        run(self.game.settle())
+        self.assertEqual(self.alive(jace), [False])
+        bear = self.creature(0, 2, 2)
+        self.game.nap()
+        run(self.game.settle())
+        self.game.board.post("effect", source=None, timestamp=self.game.state.next_timestamp(), duration="turn", affects=[bear.id],
+                             operations={"4": {"add-types": ["Planeswalker"]}})
+        self.game.nap()
+        run(self.game.settle())
+        self.assertEqual(self.alive(bear), [False])
+
     def test_120_3c_damage_removes_loyalty(self):
         jace = self.enter(0, walker())
         self.do({"action": "damage", "source": jace.id, "object": jace.id, "amount": 3})

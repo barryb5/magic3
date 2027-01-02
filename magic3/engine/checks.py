@@ -7,6 +7,19 @@ from collections import defaultdict
 from . import attachments
 
 
+def words_in_play(game):
+    """Every type, subtype, supertype and keyword that a permanent has. Most checks are only about those with one of them, and
+    nearly always nothing has it. It is kept for as long as the characteristics are the same ones, as those are never changed."""
+    known = game._characteristics
+    if game.words_seen[0] is not known or known.keys() != set(game.state.zone("battlefield")):
+        words = set()
+        for seen in map(game.look, game.state.permanents()):
+            words.update(seen["types"], seen["subtypes"], seen["supertypes"], seen["keywords"])
+        # Without the picture of a permanent, what it is may change though these characteristics stay.
+        game.words_seen = known if known.keys() == set(game.state.zone("battlefield")) else None, words
+    return game.words_seen[1]
+
+
 def players_who_lose(game):
     for p in game.state.players:
         reason = ("0 life" if p.life <= 0 else "drew from an empty library" if p.drew_from_empty
@@ -28,6 +41,8 @@ def dying_creatures(game):
 
 
 def planeswalkers_without_loyalty(game):
+    if "Planeswalker" not in words_in_play(game):
+        return
     for obj in game.state.permanents():
         if "Planeswalker" in game.look(obj)["types"] and obj.counters["loyalty"] <= 0:
             yield {"action": "move", "object": obj.id, "to": "graveyard"}
@@ -48,6 +63,8 @@ def can_protect(seen, player):
 def battles(game):
     """Without defense they are gone, though a Siege waits until any ability this triggered has left the stack. Otherwise
     each needs a protector (rules 704.5v to y)."""
+    if "Battle" not in words_in_play(game):
+        return
     state = game.state
     busy = {t.get("source") for t in waiting_abilities(game)}
     attacked = {attack.attacked for attack in state.attacks.values()}
@@ -69,6 +86,8 @@ def chapters(game, obj):
 
 def finished_sagas(game):
     """One that has reached its last chapter is sacrificed once its chapters have left the stack (rule 704.5s)."""
+    if "Saga" not in words_in_play(game):
+        return
     waiting = waiting_abilities(game)
     for obj in game.state.permanents():
         if (has := chapters(game, obj)) and obj.counters["lore"] >= max(chapter["number"] for chapter in has):
@@ -126,6 +145,8 @@ def ways_on(game, dungeon):
 
 def sectors(game):
     """While something has space sculptor, every creature is in a sector (rule 704.5u)."""
+    if "space-sculptor" not in words_in_play(game):
+        return
     permanents = game.state.permanents()
     sculptors = {game.look(obj)["controller"] for obj in permanents if "space-sculptor" in game.look(obj)["keywords"]}
     if sculptors:
@@ -138,6 +159,8 @@ def sectors(game):
 
 def engines_starting(game):
     """A player with no speed who controls something with start your engines! has speed 1 (rule 704.5aa)."""
+    if "start-your-engines!" not in words_in_play(game):
+        return
     starting = {game.look(obj)["controller"] for obj in game.state.permanents() if "start-your-engines!" in game.look(obj)["keywords"]}
     yield from ({"action": "gain-speed", "player": p, "amount": 1} for p in sorted(starting) if not game.state.players[p].speed)
 
@@ -147,9 +170,10 @@ def forget(game):
     Sectors go once neither a permanent nor the source of an ability on the stack has space sculptor (rule 702.158b)."""
     for p in game.state.players:
         p.drew_from_empty = False
-    for obj in game.state.permanents():
+    permanents = game.state.permanents()
+    for obj in permanents:
         obj.deathtouched = False
-    if any(obj.sector for obj in game.state.permanents()):
+    if any([obj.sector for obj in permanents]):
         sources = [game.state.last_known.get(t.get("source")) for t in waiting_abilities(game)]
         if not any("space-sculptor" in seen["keywords"] for seen in [*map(game.look, game.state.permanents()), *filter(None, sources)]):
             for obj in game.state.permanents():
@@ -158,7 +182,7 @@ def forget(game):
 
 def opposite_counters(game):
     for obj in game.state.permanents():
-        pairs = min(obj.counters["+1/+1"], obj.counters["-1/-1"])
+        pairs = min(obj.counters["+1/+1"], obj.counters["-1/-1"]) if obj.counters else 0
         if pairs > 0:
             yield {"action": "add-counters", "object": obj.id, "counters": {"+1/+1": -pairs, "-1/-1": -pairs}}
 
@@ -166,8 +190,9 @@ def opposite_counters(game):
 def loose_attachments(game):
     """An Aura on nothing it can enchant goes to the graveyard. Equipment just comes off (rules 704.5m, n and p), and so does
     a bestowed Aura, which is then a creature (rule 702.103f)."""
-    worn = [obj for obj in game.state.permanents() if obj.host or "Aura" in game.look(obj)["subtypes"]]
-    for obj, hosts in zip(worn, attachments.possible_hosts(game, worn)):
+    auras = "Aura" in words_in_play(game)
+    worn = [obj for obj in game.state.permanents() if obj.host or auras and "Aura" in game.look(obj)["subtypes"]]
+    for obj, hosts in zip(worn, attachments.hosts_to_keep(game, worn)):
         if obj.host not in hosts:
             if "Aura" in game.look(obj)["subtypes"] and not obj.bestowed:
                 yield {"action": "move", "object": obj.id, "to": "graveyard"}
@@ -177,6 +202,8 @@ def loose_attachments(game):
 
 def older_roles(game):
     """Each player keeps only their newest Role on each permanent (rule 704.5z)."""
+    if "Role" not in words_in_play(game):
+        return
     groups = defaultdict(list)
     for obj in game.state.permanents():
         seen = game.look(obj)
@@ -188,23 +215,27 @@ def older_roles(game):
 
 
 def commanders_to_return(game):
-    for obj in game.state.objects.values():
-        if obj.card and obj.card.commander and obj.zone in ("graveyard", "exile") and not obj.command_zone_declined:
+    state = game.state
+    for id in sorted([*state.zone("exile"), *(id for p in state.players for id in state.zone("graveyard", p.id))]):  # oldest first
+        obj = state.objects[id]
+        if obj.card.commander and not obj.command_zone_declined:
             yield {"action": "offer-command-zone", "player": obj.card.owner, "object": obj.id}
 
 
 def tokens_out_of_play(game):
     """Tokens anywhere but the battlefield, and copies of spells anywhere but the stack (rules 704.5d and e). The copy that a
     prepared permanent made stays in exile while it is prepared."""
-    waiting = {obj.prepared for obj in game.state.objects.values()}
-    for obj in game.state.objects.values():
-        if obj.card and obj.card.token and obj.zone not in ("battlefield", "stack", "phased-out") and obj.id not in waiting:
-            yield {"action": "cease", "object": obj.id}
+    away = [obj for obj in game.state.tokens.values() if obj.zone not in ("battlefield", "stack", "phased-out")]
+    if away:
+        waiting = {obj.prepared for obj in game.state.objects.values()}
+        yield from ({"action": "cease", "object": obj.id} for obj in away if obj.id not in waiting)
 
 
 def day_and_night(game):
     """What daybound and nightbound do as soon as they can. This isn't a state-based action, and comes before them
     (rules 702.145c to g)."""
+    if words_in_play(game).isdisjoint(("daybound", "nightbound")):
+        return
     found = [(obj, bound) for obj in game.state.permanents() for bound in ("daybound", "nightbound")
              if bound in game.look(obj)["keywords"]]
     if game.state.time is None:

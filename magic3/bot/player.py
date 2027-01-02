@@ -4,6 +4,7 @@ Every choice is scored from what a player could see: its own hand, the battlefie
 looks ahead, so it doesn't plan combos or bluff. Mana values are the common measure: a card that costs 5 is worth about 5.
 """
 import re
+from collections import Counter
 
 from ..report.pilot import Pilot, is_land
 from . import roles
@@ -11,7 +12,9 @@ from .roles import aim, amount, can_hit, cards_drawn, clean, line_of, modes
 
 WORTH_IT = 4  # what removal, a counterspell or protection must gain
 ENGINE = 3  # what a card that keeps drawing cards is worth on top of its cost
-REACTIONS = {"counterspell", "protection", "fog", "pump"}
+IN_VAIN = 2  # how many attacks in a row on a player may come to nothing before it leaves them alone for the turn
+RECORD = 12  # the most that what a permanent has done so far adds to its worth
+REACTIONS = {"counterspell", "protection", "redirect", "fog", "pump"}
 NEVER = (-1,)
 GIVES_UP = "sacrifice", "return", "exile", "discard", "destroy", "put on"  # words in a prompt that takes something away
 TAKES = "battlefield", "to your hand", "graveyard"  # and in one that brings something back
@@ -38,6 +41,9 @@ class Bot(Pilot):
         self.modal = False  # whether that is a mode it has just chosen
         self.saving = set()  # what its next protection is for
         self.also = set()  # and further blocks by creatures that can block several, as (creature, attacker)
+        self.boost = 0  # how much its creatures will grow as they attack
+        self.read, self.hurt, self.drew = 0, Counter(), Counter()  # how much of the log it has read, and what each permanent did to
+        # or for each player, as (permanent, player) -> life lost or cards drawn
         self.fights = {}  # its attacks or blocks, planned together: creature -> whom or what
 
     def choose(self, decision):
@@ -47,8 +53,12 @@ class Bot(Pilot):
         self.last = decision.kind
         if decision.kind in ("attack", "block") and "action" in decision.options[0].data:
             if first or decision.kind == "attack" and not self.fights:
-                plan = self._plan_attacks if decision.kind == "attack" else self._plan_blocks
-                self.fights = plan([o.data for o in decision.options if o.data["action"] != "done"])
+                options = [o.data for o in decision.options if o.data["action"] != "done"]
+                if decision.kind == "attack":
+                    vain = {p for p in {o["defender"] for o in options} if self._in_vain(p)}
+                    self.fights = self._plan_attacks([o for o in options if o["defender"] not in vain])
+                else:
+                    self.fights = self._plan_blocks(options)
         elif decision.kind == "priority":
             self.saving = set()
         elif decision.kind == "target":
@@ -79,6 +89,13 @@ class Bot(Pilot):
         found = ((obj, self.game.look(obj)) for obj in self.game.state.permanents())
         return [(obj, seen) for obj, seen in found if controller is None or seen["controller"] == controller]
 
+    def _look(self, obj):
+        """A creature's characteristics, as big as it is about to be."""
+        seen = self.game.look(obj)
+        if not self.boost or seen["controller"] != self.player or "Creature" not in seen["types"]:
+            return seen
+        return {**seen, "power": seen["power"] + self.boost, "toughness": seen["toughness"] + self.boost}
+
     def _opponents(self):
         return [p.id for p in self.game.state.players if p.id != self.player and not p.lost]
 
@@ -89,14 +106,31 @@ class Bot(Pilot):
         """How much losing this permanent, or having this card or spell, matters."""
         if not obj.card:
             return 2
-        face, extra = obj.printed, ENGINE * ("draw-engine" in self._roles(obj)) + 2 * obj.card.commander
+        face, engine, extra = obj.printed, ENGINE * ("draw-engine" in self._roles(obj)), 2 * obj.card.commander
         if obj.zone == "battlefield":
             seen = seen or self.game.look(obj)
+            hurt, drew = self._record(obj, seen["controller"])
+            extra += min(max(ENGINE * drew, engine) + hurt, max(RECORD, engine))
             if "Land" in seen["types"] and "Creature" not in seen["types"]:
                 return 1.5
             size = (seen["power"] + seen["toughness"]) / 2 if "Creature" in seen["types"] else 0
             return max(seen["mana-value"], size, 0.5) + extra
-        return 1.5 if "Land" in face["types"] else obj.mana_value + extra
+        return 1.5 if "Land" in face["types"] else obj.mana_value + engine + extra
+
+    def _record(self, obj, controller):
+        """How much life this has cost its controller's opponents, and how many cards it has drawn its controller, each turn cycle."""
+        log = self.game.log
+        for event in log[self.read:]:
+            if event["action"] == "damage" and event["combat"] and "player" in event:
+                self.hurt[event["source"], event["player"]] += event["amount"]
+            elif event["action"] == "lose-life" and "cause" in event:  # which damage that isn't combat damage leads to as well
+                self.hurt[event["cause"], event["player"]] += event["amount"]
+            elif event["action"] == "draw-card" and "cause" in event:
+                self.drew[event["cause"], event["player"]] += 1
+        self.read = len(log)
+        state = self.game.state
+        cycles = max((state.turn - (state.turn if obj.entered is None else obj.entered)) / max(sum(not p.lost for p in state.players), 1), 1)
+        return sum(self.hurt[obj.id, p.id] for p in state.players if p.id != controller) / cycles, self.drew[obj.id, controller] / cycles
 
     def _board(self, player):
         return sum(self.worth(obj, seen) for obj, seen in self._seen(player) if "Land" not in seen["types"])
@@ -119,10 +153,13 @@ class Bot(Pilot):
 
     def _text_for(self, prompt):
         """The words of what a target is being chosen for. Prompts name a spell, or an ability by its card's key and a number."""
-        name = prompt.partition(" for ")[2]
+        name, state = prompt.partition(" for ")[2], self.game.state
+        if prompt.startswith("New target for "):  # the words that matter are those of what it turns away
+            other = next((obj for id in state.zone("stack") if (obj := state.objects[id]).controller != self.player), None)
+            source = other and (other if other.card else state.objects.get(other.ability.get("source")))
+            return clean(source.printed["oracleText"]) if source and source.card else ""
         if self.modal or not name:
             return ""
-        state = self.game.state
         stack = [state.objects[id] for id in reversed(state.zone("stack"))]
         spell = next((obj for obj in stack if obj.card and obj.printed["name"] == name), None)
         if spell:
@@ -201,8 +238,7 @@ class Bot(Pilot):
             state = self.game.state
             total += min(max((self.worth(state.objects[id]) for id in state.zone("graveyard", self.player)), default=0), 5)
         if "additional combat" in text:
-            fought = [seen["power"] for obj, seen in self._creatures(self.player) if obj.tapped and seen["power"] > 1]
-            total += sum(fought) if self.game.state.step == "main-2" and self.game.state.active == self.player else 0
+            total += self._again()
         elif "team-pump" in found and self._before_combat():
             ready = [seen["power"] for obj, seen in self._creatures(self.player) if not obj.tapped and (obj.ready or "haste" in seen["keywords"])]
             total += 2 * len(ready) if len(ready) > 1 or sum(ready) >= 4 else 0
@@ -214,6 +250,11 @@ class Bot(Pilot):
             total += 1
         return total
 
+    def _again(self):
+        """What another combat phase would be worth now."""
+        fought = [seen["power"] for obj, seen in self._creatures(self.player) if obj.tapped and seen["power"] > 1]
+        return sum(fought) if self.game.state.step == "main-2" and self.game.state.active == self.player else 0
+
     def _before_combat(self):
         return self.game.state.active == self.player and self.game.state.step == "main-1"
 
@@ -223,6 +264,8 @@ class Bot(Pilot):
         state = self.game.state
         if data["action"] == "pass":
             return (1,)
+        if data.get("pay-with") and data["action"] == "cast" and self._costs_its_commander(data):
+            return NEVER
         if state.zone("stack"):
             top = state.objects[state.zone("stack")[-1]]
             return (self._respond(data, top),) if top.controller != self.player else NEVER
@@ -248,12 +291,25 @@ class Bot(Pilot):
             return (self.order["creature"], better) if better > 0 else NEVER
         if action == "cast":
             score = self._cast_score(data)
-            if self.holds and 0 < score < self.order["removal"] and self._short_of_reaction(data):
+            if self.holds and 0 < score < self._reserve() and self._short_of_reaction(data):
                 return NEVER
             return (score, self._mana(data), "Ramp" in self.labels.get(data["card"], [])) if score > 1 else NEVER
         if action == "activate":
             return (self._ability_score(data), self._mana(data))
         return NEVER
+
+    def _costs_its_commander(self, data):
+        """Whether the only creature it could sacrifice to cast this is its commander."""
+        found = re.search(r"sacrifice an? (nontoken )?(white |blue |black |red |green )?creature", self._does(data))
+        if not found:
+            return False
+        letter = {"white ": "W", "blue ": "U", "black ": "B", "red ": "R", "green ": "G"}.get(found[2])
+        able = [obj for obj, seen in self._creatures(self.player) if (not letter or letter in seen["colors"]) and not (found[1] and not obj.card)]
+        return bool(able) and all(obj.card and obj.card.commander for obj in able)
+
+    def _reserve(self):
+        """It would rather keep mana for a reaction than cast what scores less than this."""
+        return self.order["removal"]
 
     def _mana(self, data):
         return sum(int(s) if str(s).isdigit() else s != "X" for s in data.get("cost", []) if not str(s).startswith(("life", "poison")))
@@ -318,12 +374,21 @@ class Bot(Pilot):
 
     def _short_of_reaction(self, data):
         """Whether casting this would leave too little mana for a reaction it holds, with something in play worth protecting."""
-        costs = [self._mana({"cost": card.data["faces"][0]["manaCost"]["symbols"]}) for card in self._hand()
-                 if {"counterspell", "protection"} & roles.roles(card.data["faces"][0]) and "Instant" in card.data["faces"][0]["types"]
+        costs = [self._price(card) for card in self._hand()
+                 if {"counterspell", "protection", "redirect"} & roles.roles(card.data["faces"][0]) and "Instant" in card.data["faces"][0]["types"]
                  and card.key != data["card"] and card.data["faces"][0]["manaCost"]]
         if not costs or max((self.worth(obj, seen) for obj, seen in self._seen(self.player)), default=0) < 5:
             return False
         return 0 <= self.unused_mana() - self._mana(data) < min(costs) <= self.unused_mana()
+
+    def _price(self, card, power=0):
+        """What a card in hand costs, where what it has in play makes it cheaper, or would with a creature of this power."""
+        text, mine = clean(card.data["faces"][0]["oracleText"]), self._creatures(self.player)
+        if "if you control a commander, you may cast this spell without paying" in text and any(obj.card and obj.card.commander for obj, _ in mine):
+            return 0
+        less = re.search(r"costs \{(\d)\} less to cast if you control a creature with power (\d)", text)
+        helped = less and max([power, *(seen["power"] for _, seen in mine)]) >= int(less[2])
+        return self._mana({"cost": card.data["faces"][0]["manaCost"]["symbols"]}) - (int(less[1]) if helped else 0)
 
     def _ability_score(self, data):
         """Each ability once a turn, so nothing goes round for ever."""
@@ -377,6 +442,9 @@ class Bot(Pilot):
         if "protection" in found and stake >= WORTH_IT and self._shields(text, how):
             self.saving = {obj.id for obj in lost}
             return 6 - self._mana(data) / 10
+        if "redirect" in found and stake >= WORTH_IT and (aimed := top.choices.get("targets", [])) and (len(aimed) == 1 or "single target" not in text):
+            self.saving = {obj.id for obj in lost}
+            return 5.5 - self._mana(data) / 10
         return -1
 
     def _at_stake(self, top):
@@ -399,7 +467,7 @@ class Bot(Pilot):
         """Whether protection with these words stops an effect with those."""
         if "phase" in text and "out" in text:
             return True
-        if "indestructible" in text and ("destroy" in how or " damage" in how) and "exile" not in how:
+        if (roles.RETURNS.search(text) or "indestructible" in text) and ("destroy" in how or " damage" in how) and "exile" not in how:
             return True
         return not how.startswith("all ") and any(word in text for word in ("hexproof", "protection from", "shroud"))
 
@@ -409,7 +477,7 @@ class Bot(Pilot):
         state = self.game.state
         obj = state.objects[data["object"]]
         text, found = self._does(data), self._roles(obj, data["face"])
-        at_me = [state.objects[id] for id, attack in state.attacks.items() if attack.defender == self.player and id in state.objects]
+        at_me = [obj for obj, attack in self._attackers() if attack.defender == self.player]
         blocked = state.step == "declare-blockers"
         coming = sum(self.game.look(a)["power"] for a in at_me if not (blocked and state.attacks[a.id].blocked))
         if "fog" in found and at_me:
@@ -425,14 +493,16 @@ class Bot(Pilot):
                 return 5
         return -1
 
+    def _attackers(self):
+        """Each creature that is still attacking, and how. One that has left or phased out isn't (rule 506.4)."""
+        attacks = self.game.state.attacks
+        return [(obj, attacks[obj.id]) for obj in self.game.state.permanents() if obj.id in attacks]
+
     def _dying(self):
         """Its creatures that this combat will kill."""
-        state = self.game.state
-        for id, attack in state.attacks.items():
-            if id not in state.objects:
-                continue
-            attacker = state.objects[id]
-            blockers = [state.objects[b] for b in attack.blockers if b in state.objects]
+        here = {obj.id: obj for obj in self.game.state.permanents()}
+        for attacker, attack in self._attackers():
+            blockers = [here[b] for b in attack.blockers if b in here]
             if self.game.look(attacker)["controller"] == self.player:
                 if blockers and self._beats(blockers, attacker):
                     yield attacker
@@ -443,10 +513,10 @@ class Bot(Pilot):
 
     def _beats(self, creatures, other):
         """Whether these together would kill the other in a fight."""
-        seen = self.game.look(other)
+        seen = self._look(other)
         if "indestructible" in seen["keywords"]:
             return False
-        each = [self.game.look(c) for c in creatures]
+        each = [self._look(c) for c in creatures]
         if any("deathtouch" in s["keywords"] and s["power"] > 0 for s in each):
             return True
         return sum(max(s["power"], 0) * (1 + ("double-strike" in s["keywords"])) for s in each) >= seen["toughness"] - other.damage
@@ -454,7 +524,7 @@ class Bot(Pilot):
     def _wins(self, one, other):
         """Whether this creature would kill the other and live, or at least live."""
         fast = {"first-strike", "double-strike"}
-        first = fast & set(self.game.look(one)["keywords"]) and not fast & set(self.game.look(other)["keywords"]) and self._beats([one], other)
+        first = fast & set(self._look(one)["keywords"]) and not fast & set(self._look(other)["keywords"]) and self._beats([one], other)
         return bool(first) or not self._beats([other], one)
 
     def _can_block(self, blocker, attacker):
@@ -468,7 +538,7 @@ class Bot(Pilot):
     def _plan_attacks(self, options):
         state = self.game.state
         mine = {o["object"]: state.objects[o["object"]] for o in options if not o.get("cost")}
-        look = {id: self.game.look(obj) for id, obj in mine.items()}
+        look = {id: self._look(obj) for id, obj in mine.items()}
         at = {}
         for o in options:
             if o["object"] in mine and "attacked" not in o:
@@ -487,16 +557,23 @@ class Bot(Pilot):
             against = [g for g in guards[p] if self._can_block(g, obj)]
             return all(self._wins(obj, g) or self._beats([obj], g) and self.worth(g) >= self.worth(obj) for g in against)
 
-        useful = {p: [id for id in able if good(id, p)] or self.crowds * self._crowd(able, mine, look, guards[p], state.players[p].life) for p, able in at.items()}
         plan = {}
-        for p in sorted(useful, key=lambda p: self._rank_target(sum(look[id]["power"] for id in useful[p]), p), reverse=True):
-            plan.update({id: {"defender": p} for id in useful[p] if id not in plan})
+        while at:  # whoever is left is judged by the creatures that aren't already going elsewhere
+            left = {p: [id for id in able if id not in plan] for p, able in at.items()}
+            useful = {p: self._send(able, [id for id in able if good(id, p)], mine, look, guards[p], p) for p, able in left.items()}
+            first = max(useful, key=lambda p: self._rank_target(sum(look[id]["power"] for id in useful[p]), p))
+            plan.update({id: {"defender": first} for id in useful[first]})
+            del at[first]
         for o in sorted((o for o in options if "attacked" in o and o["object"] in plan), key=lambda o: look[o["object"]]["power"]):
             walker = state.objects[o["attacked"]]
             sent = sum(look[id]["power"] for id, target in plan.items() if target.get("attacked") == walker.id)
             if "attacked" not in plan[o["object"]] and good(o["object"], o["defender"]) and sent < walker.counters["loyalty"]:
                 plan[o["object"]] = {"defender": o["defender"], "attacked": walker.id}
         return self._keep_some_home(plan, mine, look)
+
+    def _send(self, able, safe, mine, look, guards, player):
+        """Which of the creatures that are able to should attack this player. The safe ones needn't fear any one blocker."""
+        return safe or self.crowds * self._crowd(able, mine, look, guards, self.game.state.players[player].life)
 
     def _rank_target(self, power, player):
         """Whom to attack first, with this much power that could go there."""
@@ -509,6 +586,32 @@ class Bot(Pilot):
                         key=lambda id: self.worth(mine[id], look[id]), reverse=True)[:len(guards)]
         damage = sum(look[id]["power"] for id in able if id not in beaten)
         return able if damage * self.damage / max(life, 5) > sum(self.worth(mine[id], look[id]) for id in beaten) else []
+
+    def _in_vain(self, player):
+        """Whether its last attacks on this player this turn came to nothing, as when all combat damage is prevented. If something
+        gives another combat each time, that would never end, and it isn't noticed as a loop while an attacker grows."""
+        log, start = self.game.log, len(self.game.log)
+        while start and log[start - 1]["turn"] == self.game.state.turn:
+            start -= 1
+        vain, declaring, aimed = 0, False, set()
+        for event in log[start:]:
+            action = event["action"]
+            if action == "attack":
+                if not declaring:
+                    declaring, aimed = True, set()
+                if event["defender"] == player:
+                    vain += not aimed
+                    aimed.add(event.get("attacked"))
+                continue
+            declaring = False
+            if action == "damage" and event["combat"] and event["by"] == self.player:
+                useful = event["player"] == player if "player" in event else event["object"] in aimed
+            else:
+                useful = action == "draw-card" and event["player"] == self.player \
+                    or action == "move" and event["player"] == player and event["from"] == "battlefield"
+            if useful:
+                vain = 0
+        return vain >= IN_VAIN
 
     def _keep_some_home(self, plan, mine, look):
         """Takes attackers back until no opponent could kill it on the way back."""
@@ -541,7 +644,7 @@ class Bot(Pilot):
         for o in options:
             if not o.get("cost"):
                 able.setdefault(o["attacker"], []).append(o["object"])
-        coming = [state.objects[id] for id, a in state.attacks.items() if a.defender == self.player and a.attacked is None and id in state.objects]
+        coming = [obj for obj, a in self._attackers() if a.defender == self.player and a.attacked is None]
         power = {a.id: max(self.game.look(a)["power"], 0) for a in coming}
         for id in sorted(able, key=lambda id: self.worth(objects[id]), reverse=True):
             attacker = objects[id]
@@ -637,7 +740,7 @@ class Bot(Pilot):
     def _modes(self, data):
         text = clean(data.get("text") or "")
         gain = self._gain(text)
-        if self.game.state.zone("stack") and self.saving and roles.SHIELDS.search(text):
+        if self.game.state.zone("stack") and self.saving and (roles.SHIELDS.search(text) or roles.REDIRECTS.search(text)):
             gain += 10
         lost = sum(map(int, re.findall(r"you lose (\d+) life", text)))
         if lost and self._life() - lost < 8:
@@ -694,9 +797,19 @@ class Bot(Pilot):
 
     def _offer(self, data):
         prompt = self.decision.prompt.lower()
+        if prompt.startswith("have that player "):  # it is someone else's loss
+            return data.get("accept", False)
         costly = self._life() <= 8 and "life" in prompt and "gain" not in prompt or "sacrifice" in prompt \
             or "draw" in prompt and self._library() <= cards_drawn(prompt) + 5
         return data.get("accept", False) != costly
+
+    def _command_zone(self, data):
+        """Its commander goes back there, unless a trigger is about to return it to play."""
+        state = self.game.state
+        waiting = [trigger.get("about") for trigger in state.pending] + [(state.objects[id].ability or {}).get("about") for id in state.zone("stack")]
+        gone = {obj.id for obj in state.objects.values() if obj.card and obj.card.commander and obj.card.owner == self.player
+                and obj.zone in ("graveyard", "exile") and obj.printed["name"] in self.decision.prompt}
+        return data["move"] != bool(gone & set(waiting))
 
     def _as_enters(self, data):
         return not data.get("life") or self._life() > 10, bool(data.get("life") or data.get("reveal"))

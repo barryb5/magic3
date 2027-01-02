@@ -256,6 +256,18 @@ class BecomeTest(Wordings):
         self.game.expire("turn")
         self.assertEqual(self.seen(tester)["name"], "Llanowar Elves")
 
+    def test_offering_actions_ends_no_copy_or_changed_word(self):
+        bear, copy, reworded = self.put("bear"), self.put("llanowar-elves"), self.put("llanowar-elves")
+        for player in (0, 1):
+            self.do({"action": "become-copy", "object": copy.id, "copy": bear.id, "duration": "next-turn", "player": player})
+            reworded.words = [*reworded.words, {"kind": "creature", "old": "Elf", "new": "Goblin", "duration": "next-turn", "player": player}]
+        left = []
+        for end in (lambda: self.game.available_actions(0), lambda: self.game.expire("turn"), lambda: self.game.expire("next-turn", 1),
+                    lambda: self.game.expire("next-turn", 0)):
+            end()
+            left.append(([c["player"] for c in copy.copies], [w["player"] for w in reworded.words], self.seen(copy)["name"]))
+        self.assertEqual(left, [([0, 1], [0, 1], "Bear"), ([0, 1], [0, 1], "Bear"), ([0], [0], "Bear"), ([], [], "Llanowar Elves")])
+
     def test_you_may_have_it_become_a_copy(self):
         self.permanent("At the beginning of combat on your turn, you may have this creature become a copy of another target creature "
                        "until end of turn, except it has haste.")

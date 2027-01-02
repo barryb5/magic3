@@ -32,7 +32,7 @@ def declare_attackers(game):
             f"{game.name(a['attacked'])} #{a['attacked']}" if "attacked" in a else f"player {a['defender']}")))
     state.attacks = {a["object"]: Attack(a["defender"], a.get("attacked")) for a in declared}
     yield from game.carry_out([{"action": "tap", "object": a["object"]} for a in declared
-                               if "vigilance" not in game.look(state.objects[a["object"]])["keywords"]])
+                               if "vigilance" not in game.look(state.objects[a["object"]])["keywords"]], drawn=not declared)
     exerted = []  # an optional cost to attack (rule 508.1g)
     for a in declared:
         if a.get("may-exert") and (yield from game.ask(player, "exert", f"Exert {game.name(a['object'])}?", [

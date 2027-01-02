@@ -1,4 +1,5 @@
 """The game state. Only the engine changes it; card rules see a copy of the public part on the whiteboard."""
+import functools
 import itertools
 from collections import Counter
 from dataclasses import dataclass, field
@@ -19,10 +20,17 @@ def _once(keywords):
     return found
 
 
+@functools.lru_cache(4096)
+def _as_rules_write(keywords):
+    return tuple(k.lower().replace(" ", "-") for k in _once(keywords))
+
+
 def face_keywords(data, face):
     """The keywords on one side of a card. Scryfall lists those of both sides together."""
+    if len(data["faces"]) == 1:
+        return [*data["keywords"], *data.get("given", ())]
     text = data["faces"][face]["oracleText"].lower()
-    return [k for k in data["keywords"] if len(data["faces"]) == 1 or k.lower() in text] + data.get("given", [])
+    return [k for k in data["keywords"] if k.lower() in text] + data.get("given", [])
 
 
 def face_key(face):
@@ -123,6 +131,7 @@ class GameObject:
     room: int | None = None  # for a dungeon in the command zone, the number of the room its owner's venture marker is in
     sector: str | None = None  # alpha, beta or gamma, while something has space sculptor
     phased: dict | None = None  # while phased out: {"by": the player who controlled it} or {"with": what it is attached to}
+    from_card: tuple | None = field(default=None, repr=False, compare=False)  # kept by layers._from_card
 
     @property
     def copy_of(self):
@@ -148,6 +157,10 @@ class GameObject:
 
     @property
     def printed(self):
+        if not (self.copies or self.down or self.words or self.bestowed):
+            data = self.card.data  # the same as below, but sooner, as nearly everything is just a card with no halves that count
+            if len(faces := data["faces"]) == 1 or data["layout"] != "split" and "Room" not in faces[0]["subtypes"]:
+                return faces[self.face]
         return bestowed_face(self.worded(self.copiable)) if self.bestowed else self.worded(self.copiable)
 
     def worded(self, face):
@@ -173,6 +186,8 @@ class GameObject:
     @property
     def key(self):
         """What card rules call this card: the key of the face that is up. Rules find a Room by its door_keys instead."""
+        if not (self.copies or self.down or self.words or self.bestowed) and len(faces := self.card.data["faces"]) == 1:  # as in printed
+            return face_key(faces[self.face]) or "locked-room"
         if self.zone != "battlefield" and self.halves:
             return card_key(self.data["faces"][self.face]["name"])
         return face_key(self.printed) or "locked-room"
@@ -184,8 +199,10 @@ class GameObject:
     @property
     def keywords(self):
         """The card's own, as card rules write them: lower case, with hyphens."""
+        if not (self.copies or self.down or self.words) and len((data := self.card.data)["faces"]) == 1:  # as in printed
+            return list(_as_rules_write((*data["keywords"], *data.get("given", ()))))
         sides = [0 if self.copy_of else self.face] if self.halves is None else self.halves
-        found = [k.lower().replace(" ", "-") for k in _once(k for n in sides for k in face_keywords(self.data, n))]
+        found = list(_as_rules_write(tuple(k for n in sides for k in face_keywords(self.data, n))))
         for change in self.words:
             if change["kind"] == "land":
                 found = [f"{change['new'].lower()}walk" if k == f"{change['old'].lower()}walk" else k for k in found]
@@ -220,6 +237,7 @@ class Player:
     mana_spent: int = 0  # all game, not counting mana that went into making other mana
     mana_lost: int = 0  # all game, left in the pool as a step ended
     lands_played: int = 0
+    turns: int = 0  # how many turns they have begun
     lost: bool = False
     drew_from_empty: bool = False
     draws: int = 0  # this turn, by anyone's effect
@@ -233,14 +251,17 @@ class State:
     def __init__(self, players):
         self.players = [Player(p) for p in range(players)]
         self.objects = {}
+        self.tokens = {}  # those of them that are tokens or copies of spells, in the same order
         self.zones = {}  # (zone, owner or None) -> object IDs. The last is the top of a library or the stack.
         self.pending = []  # triggered abilities waiting to go on the stack
         self.became = {}  # old object ID -> its ID after changing zones
         self.gone = {}  # what has left the battlefield or the stack, as they were, by their ID
-        self.turn = 0
+        self.turn = 0  # one for each turn of any player
+        self.cycle = 1  # goes up as regular turns come back round to, or past, whoever went first
         self.active = 0
         self.winner = None  # set if an effect says that a player wins
         self.drawn = False  # set if the game is a draw though players are left
+        self.first = 0  # who went first
         self.regular = 0  # whose turn it last was, not counting extra turns
         self.extra_turns = []  # players, the next one last
         self.attacks = {}  # attacker ID -> combat.Attack, during combat
@@ -259,6 +280,7 @@ class State:
         self.cast_last_turn = None  # how many spells the player whose turn it was cast in the last turn
         self.step = "setup"
         self.priority = None
+        self.characteristics = None  # the last ones, and what they came from, kept by layers.characteristics
         self._ids = itertools.count(1)
         self._timestamps = itertools.count(1)
 
@@ -269,7 +291,7 @@ class State:
         return self.zone("library", player)
 
     def permanents(self):
-        return [self.objects[i] for i in self.zone("battlefield")]
+        return list(map(self.objects.__getitem__, self.zone("battlefield")))
 
     def turn_order(self, start=None):
         """Players still in the game, beginning with `start` or the active player."""
@@ -302,6 +324,7 @@ class State:
         if obj.zone in ("battlefield", "stack"):
             self.gone[obj.id] = obj
         del self.objects[obj.id]
+        self.tokens.pop(obj.id, None)
         self.zone(obj.zone, obj.card and obj.card.owner).remove(obj.id)
 
     def phase(self, obj, zone):
@@ -313,6 +336,8 @@ class State:
     def _place(self, card, zone, controller, below=0, **fields):
         obj = GameObject(next(self._ids), card, zone, controller, self.next_timestamp(), **fields)
         self.objects[obj.id] = obj
+        if card and card.token:
+            self.tokens[obj.id] = obj
         ids = self.zone(zone, card and card.owner)
         ids.insert(max(len(ids) - below, 0), obj.id)
         return obj

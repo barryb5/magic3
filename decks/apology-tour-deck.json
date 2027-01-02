@@ -4403,5 +4403,27 @@
       ],
       "extra": {}
     }
-  }
+  },
+  "tokens": [
+    {
+      "name": "Bird",
+      "scryfallId": "e0796ccd-b8ba-49c9-b76b-4fce55c242dc",
+      "side": "front",
+      "colors": [
+        "U"
+      ],
+      "power": "2",
+      "toughness": "2"
+    },
+    {
+      "name": "Rabbit",
+      "scryfallId": "81de52ef-7515-4958-abea-fb8ebdcef93c",
+      "side": "front",
+      "colors": [
+        "W"
+      ],
+      "power": "1",
+      "toughness": "1"
+    }
+  ]
 }

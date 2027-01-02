@@ -201,10 +201,10 @@ def proliferated(game, line):
     game.happened("proliferate", player=line["player"])
 
 
-def draw(game, line):
+def draw(game, line, drawn=False):
     # Cards are drawn one at a time (rule 121.2), so each draw can be replaced or noticed on its own.
-    for _ in range(line["count"]):
-        yield from game.carry_out([{"action": "draw-card", "player": line["player"]}])
+    for n in range(line["count"]):
+        yield from game.carry_out([{"action": "draw-card", "player": line["player"]}], drawn=drawn or n > 0)
 
 
 def draw_card(game, line):
@@ -1024,9 +1024,10 @@ def create_token(game, line):
 
 def reveal_until(game, line):
     """Reveals cards from the top until one has these `types` and so on, puts it into the zone `to` and the rest on the bottom
-    in a random order. With `attacking`, it enters attacking whatever the player picks."""
+    in a random order. With `attacking`, it enters attacking whatever the player picks. With `count`, it goes no further than that,
+    and with `rest` as top, the others stay where they are."""
     seen, found = [], []
-    for id in reversed(game.state.library(line["player"])):
+    for id in game.state.library(line["player"])[::-1][:line.get("count")]:
         if _fits(game, id, line):
             obj = game.state.objects[id]
             if line.get("attacking") and (attack := (yield from combat.choose_attack(game, obj, line["player"]))):
@@ -1035,25 +1036,33 @@ def reveal_until(game, line):
             break
         seen.append(id)
     _reveal(game, line["player"], [*seen, *(move["object"] for move in found)])
+    if line.get("rest") == "top":
+        return found
     game.random.shuffle(seen)
     return [*found, *({"action": "move", "object": id, "to": "library", "bottom": True} for id in seen)]
+
+
+def random_number(game, line):
+    """A number from 1 to `count`. What follows finds it as what was done."""
+    game.happened("random-number", player=game.resolving.get("controller"), amount=game.random.randint(1, line["count"]))
 
 
 def dig_until(game, line):
     """Exiles cards from the top until one has these `types` and so on, runs `ability` with it as what was chosen and the most
     that its mana value may be as X, then puts the rest, and that card if it is still exiled, on the bottom in a random order.
-    With `rest` as exile, they all stay there."""
+    With `rest` as exile, they all stay there. With `unlike`, the card can't share a name with that spell or card."""
     state, player, seen, found = game.state, line["player"], [], None
+    other = state.objects.get(line.get("unlike")) or state.gone.get(line.get("unlike"))
     while found is None and state.library(player):
         top = state.library(player)[-1]
-        fits = _fits(game, top, line)
+        fits = _fits(game, top, line) and not (other and other.printed["name"] == state.objects[top].printed["name"])
         yield from game.carry_out([{"action": "move", "object": top, "to": "exile"}])
         seen.append(new := state.became.get(top))
         found = new if fits else None
     if line.get("rest") == "exile":
         return
     if found in state.objects:
-        yield from then(game, line, chosen=[{"object": found}], x=line.get("amount"))
+        yield from then(game, line, chosen=[{"object": found}], x=line.get("amount"), asked=player)
     left = [id for id in seen if id in state.zone("exile")]
     game.random.shuffle(left)
     return [{"action": "move", "object": id, "to": "library", "bottom": True} for id in left]
@@ -1284,5 +1293,5 @@ def end_the_turn(game, line):
 HANDLERS = {fn.__name__.replace("_", "-"): fn for fn in (
     move, unlock, lock_or_unlock, attach, unattach, prepare, unprepare, destroy, sacrifice, exploit, become, proliferated, draw, draw_card, tap, untap, add_mana, add_mana_of, gain_life, lose_life, damage, add_counters,
     choose_protector, keep_one_legend, offer_command_zone, end_turn, lose_game, win_game, draw_game, add_poison, add_experience, add_rad, remove_counters, choose_type, reveal_until, gain_speed, venture, complete_dungeon, take_initiative, become_monarch, assign_sectors, regenerate, counter, copy, new_targets, cast, cast_copy, then, choose, choose_color, choose_sector,
-    offer, offer_each, take_top, shuffle, search, dig, scry, surveil, to_library, mill, discard, explore, flip, take_from_hand, exile_top, create_token, cease, phase_out, phase_in, dig_until, become_day, become_night, become_copy, change_text, transform, turn_face_up, turn_face_down, manifest, manifest_dread, level_up, extra_turn, skip, extra_phase, extra_step,
+    offer, offer_each, take_top, shuffle, search, dig, scry, surveil, to_library, mill, discard, explore, flip, take_from_hand, exile_top, create_token, cease, phase_out, phase_in, random_number, dig_until, become_day, become_night, become_copy, change_text, transform, turn_face_up, turn_face_down, manifest, manifest_dread, level_up, extra_turn, skip, extra_phase, extra_step,
     end_the_turn)}

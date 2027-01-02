@@ -161,8 +161,8 @@ class TextClientTest(unittest.TestCase):
     def test_it_shows_the_table_before_the_options_of_a_new_step(self):
         self.screen.hears(self.ask())
         self.assertEqual(self.screen.sent, [Look()])
-        view = {"turn": 1, "step": "main-1", "active": 0, "players": [], "exile": [], "stack": [], "combat": [], "battlefield": [], "hand": []}
-        self.assertRegex(self.screen.hears(Snapshot(1, view)), r"(?s)Turn 1, main-1. It is your turn.*Well\?\n +0  Yes")
+        view = {"turn": 9, "cycle": 3, "turns": [3, 2], "step": "main-1", "active": 0, "players": [], "exile": [], "stack": [], "combat": [], "battlefield": [], "hand": []}
+        self.assertRegex(self.screen.hears(Snapshot(1, view)), r"(?s)Turn cycle 3, your turn 3, main-1.*Well\?\n +0  Yes")
 
     def test_a_rejected_reply_can_be_given_again(self):
         self.screen.hears(self.ask())
@@ -182,7 +182,7 @@ class TextClientTest(unittest.TestCase):
 
     def test_passing_until_the_next_turn(self):
         def begin(turn):
-            return Events(turn, [{"action": "begin-step", "turn": turn, "step": "upkeep", "player": 1}])
+            return Events(turn, [{"action": "begin-step", "turn": turn, "cycle": 2, "taken": 5, "step": "upkeep", "player": 1}])
         cast = ("Pass", "Cast Bear"), 6, ("pass", "cast")
         self.screen.hears(begin(3))
         self.screen.hears(self.ask("priority", *cast))
@@ -195,6 +195,10 @@ class TextClientTest(unittest.TestCase):
         self.screen.hears(begin(4))
         self.screen.hears(self.ask("priority", cast[0], 9, cast[2]))
         self.assertNotIn(DecisionReply(9, 0), self.screen.sent)
+
+    def test_a_token_enters_from_nowhere(self):
+        event = {"action": "enter-battlefield", "turn": 1, "step": "main-1", "player": 1, "object": {"id": 9, "name": "Food"}}
+        self.assertEqual(self.screen.sentence(event), "Food #9 enters under player 1's control.")
 
     def test_events_are_sentences(self):
         def said(**event):

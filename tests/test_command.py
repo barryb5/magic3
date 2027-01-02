@@ -62,7 +62,7 @@ class CommandTest(unittest.TestCase):
         for source, message in ((typo, "did you mean Tarmogoyf?"),
                                 ("https://archidekt.com/decks/1", "Deck not found"),
                                 (self.folder / "absent.txt", "absent.txt"),
-                                ("https://moxfield.com/decks/abc", "Archidekt")):
+                                ("https://moxfield.com/decks/abc", "Copy for Moxfield"), ("https://example.com/decks/abc", "Archidekt")):
             code, _, err = self.run_command(source, "-o", path)
             self.assertEqual(code, 1, source)
             self.assertIn(message, err)

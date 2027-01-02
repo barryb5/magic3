@@ -4113,5 +4113,73 @@
       ],
       "extra": {}
     }
-  }
+  },
+  "tokens": [
+    {
+      "name": "Spider",
+      "scryfallId": "f4c74e1e-5ea5-4915-9c11-cb589e86cc00",
+      "side": "front",
+      "colors": [
+        "G"
+      ],
+      "power": "1",
+      "toughness": "2"
+    },
+    {
+      "name": "Treasure",
+      "scryfallId": "536a82d3-f5e2-46b7-969e-84683f937b38",
+      "side": "front",
+      "colors": []
+    },
+    {
+      "name": "Shapeshifter",
+      "scryfallId": "d20ad1e6-d698-4a0a-8ed5-903e1d463004",
+      "side": "front",
+      "colors": [],
+      "power": "3",
+      "toughness": "2"
+    },
+    {
+      "name": "Fanatic of Rhonas",
+      "scryfallId": "6ef58164-4155-4e5b-8c16-f16f2ab65baa",
+      "side": "front",
+      "colors": [
+        "B"
+      ],
+      "power": "4",
+      "toughness": "4"
+    },
+    {
+      "name": "Shapeshifter",
+      "scryfallId": "ce94fb42-cde4-4637-b938-13f17793bf1f",
+      "side": "front",
+      "colors": [
+        "U"
+      ],
+      "power": "2",
+      "toughness": "2"
+    },
+    {
+      "name": "Clue",
+      "scryfallId": "8db9a248-d380-48e9-850c-38b2907332c1",
+      "side": "front",
+      "colors": []
+    },
+    {
+      "name": "Copy",
+      "scryfallId": "2115c141-f2fb-4bfd-a8b5-2943bad9f418",
+      "side": "front",
+      "colors": []
+    },
+    {
+      "name": "Spider",
+      "scryfallId": "4f8852eb-1318-40c2-aa2a-8c0e830cca71",
+      "side": "front",
+      "colors": [
+        "G"
+      ],
+      "power": "2",
+      "toughness": "2"
+    }
+  ]
 }
