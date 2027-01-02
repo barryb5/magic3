@@ -14,7 +14,7 @@ from tests.test_engine import deck
 from tests.test_importer import CARDS
 
 DECKS = Path(__file__).parent.parent / "decks"
-RATED = {"voja-jaws-of-the-conclave": 4, "valgavoth-harrower-of-souls": 4, "fatass-creatures": 4,
+RATED = {"voja-jaws-of-the-conclave": 4, "valgavoth-harrower-of-souls": 4, "fatass-creatures": 4, "big-balls-casino": 4,
          "apology-tour-deck": 3, "grix-dix": 3, "shelob-fr": 3}
 
 
@@ -27,9 +27,14 @@ class SavedDecksTest(unittest.TestCase):
         for path in DECKS.glob("*.json"):
             self.assertIn(bracket_of(json.loads(path.read_text(encoding="utf-8"))), BRACKETS, path.name)
 
-    def test_the_first_six_have_the_brackets_they_were_given(self):
+    def test_they_have_the_brackets_they_were_given(self):
         for name, bracket in RATED.items():
             self.assertEqual(json.loads((DECKS / f"{name}.json").read_text(encoding="utf-8"))["bracket"], bracket, name)
+
+    def test_big_balls_casino_is_the_etali_deck(self):
+        casino = json.loads((DECKS / "big-balls-casino.json").read_text(encoding="utf-8"))
+        names = [casino["cards"][key]["faces"][0]["name"] for key in casino["commanders"]]
+        self.assertEqual((names, casino["bracket"]), (["Etali, Primal Conqueror"], 4))
 
 
 class CheckTest(unittest.TestCase):
