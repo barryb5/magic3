@@ -4,20 +4,31 @@ Plays real games of Magic: the Gathering to measure how consistent a Commander d
 This file covers only how agents are assigned and the tools they have. Everything else about the project goes in the artifact.
 
 The artifact for this project is the Claude Docs document "Magic simulator: goals and design": https://claude.ai/artifact/7nSjo2mxV9gYp29v13eFN7
-It holds the design, the map of the code, the conventions, how to run everything, what is and isn't built, and the status of tasks.
+It has four tabs. Read "Start here", then only the tab for the code you are changing:
+
+| Tab | Covers |
+| --- | --- |
+| Start here | Goals, which tab to read, conventions for all code, and the status of tasks |
+| Cards and parser | `magic3/importer/`, `magic3/parser/`, `magic3/rules/`, `decks/` |
+| Engine | `magic3/engine/` |
+| Bots, games and report | `magic3/bot/`, `magic3/server/`, `magic3/client.py`, `magic3/report/`, `magic3/brackets.py`, and how to watch, play and run the league |
 
 ## Assigning agents
 
-- A coordinator runs one task and keeps its own section under "Tasks" in the artifact. Workers write the code, each in its own worktree.
-- Coordinators and workers read "Working on the code" in the artifact before changing code. It is long, so read the outline, then that
-  section, then only what the task needs. Coordinators name that section in every worker's brief.
+- A coordinator runs one task and keeps its own section under "Tasks" in the "Start here" tab. Workers write the code, each in its own
+  worktree.
+- Coordinators and workers read "Start here" and the tab for their area before changing code, and no other tab unless the task needs it.
+  Coordinators name the tab in every worker's brief.
+- When a task is finished, its coordinator puts lasting facts and known gaps in the tab they belong to, correcting what is there.
+  Whoever merges it cuts its section to one row in the table of merged tasks.
 - These areas can usually be changed at the same time: cards (`magic3/parser/`, `magic3/engine/`, `magic3/rules/`), bots (`magic3/bot/`),
   games and league (`magic3/server/`), and decks (`magic3/importer/`, `decks/`). Work on the parser, engine and rules often overlaps, so give
   it to one coordinator.
 
 ## Tools
 
-The Claude Docs tools read the artifact. Call `guide` with `topic.index` first.
+The Claude Docs tools read the artifact. Call `guide` with `topic.index` first. Reading the document lists its tabs, and each tab's text is
+then read by the `content` id listed for it.
 
 Don't read a whole file over about 300 lines. `card.py`, `effects.py`, `game.py`, `handlers.py` and `test_wordings.py` are 35,000 to
 90,000 characters each. Look up the piece you need:
@@ -44,4 +55,5 @@ python -m magic3.report decks/apology-tour-deck.json --games 40 --workers 8
 python -m magic3.report decks/apology-tour-deck.json --games 16 --workers 8 --bots   # four bots fight, so it is slower
 ```
 
-The artifact has the commands for importing decks, playing, watching bots and running the league.
+The artifact has the other commands: importing decks is in "Cards and parser"; playing, watching bots and the league are in "Bots, games
+and report".
