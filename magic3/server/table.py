@@ -181,9 +181,14 @@ class Table:
             self._tell_watcher(Snapshot(self.shown, self.views.snapshot(WATCHER)))
         if self.game.decision is None:
             winner = self.game.winner
-            self._finish(GameOver(winner, "The game is a draw." if winner is None else f"Player {winner} wins."))
+            self._finish(GameOver(winner, self._draw() if winner is None else f"Player {winner} wins."))
         elif not self._is_bot(player := self.game.decision.player):
             self._ask(player)
+
+    def _draw(self):
+        """Says why, unless it is only that everyone left lost at once."""
+        why = next((event["reason"] for event in reversed(self.game.log) if event["action"] == "draw-game"), None)
+        return f"The game is a draw ({why})." if why else "The game is a draw."
 
     def _ask(self, player):
         self.seats[player].asked += 1

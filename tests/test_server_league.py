@@ -12,8 +12,10 @@ from pathlib import Path
 from unittest import mock
 
 from magic3.brackets import BracketError
-from magic3.server.games import Games, Recording, play_all
+from magic3.engine import game
+from magic3.server.games import Games, Recorder, Recording, play_all
 from magic3.server.league import League
+from magic3.server.table import Table
 from tests.test_engine import deck
 
 
@@ -156,6 +158,24 @@ class LeaderboardTest(LeagueCase):
         league = self.league()
         league.note(1, list("abcd"), winner=None, cycle=9)
         self.assertEqual((self.standings(league)["a"]["games"], self.standings(league)["a"]["wins"], league.about()["draws"]), (1, 0, 1))
+
+    def test_a_game_with_too_many_combats_in_a_turn_is_a_draw(self):
+        league = self.league(*"ab", size=2)
+        seed, seats = league.next()
+        recording = Recording(["Ann", "Bob"], seed, seats=seats, spare=True)
+        games = Games([recording], self.folder, league=league)
+        table = Table([deck()] * 2, seed, bots=2)
+        Recorder(table, recording.names, lambda *about: games.tell(str(seed), *about))
+        with mock.patch.object(game, "STEPS", ["untap", "draw", *["begin-combat", "end-combat"] * 11, "cleanup"]):
+            while table.step():
+                pass
+        self.assertEqual(recording.over, "The game is a draw (more than 10 combats in one turn).")
+        self.assertEqual((recording.winner, recording.failed, recording.unfinished), (None, False, False))
+        self.assertEqual((league.about()["games"], league.about()["draws"], league.about()["unfinished"]), (1, 1, 0))
+        self.assertIs(league.results[0]["winner"], None)
+        replay = Recording.load(recording.path)
+        self.assertEqual((replay.over, replay.failed), (recording.over, False))
+        self.assertIn("A draw: more than 10 combats in one turn", [text for _, text, _ in replay.odd])
 
     def test_a_game_that_broke_down_or_never_ended_counts_for_nobody(self):
         league = self.league()
