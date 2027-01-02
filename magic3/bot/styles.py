@@ -484,10 +484,16 @@ class Punisher(Leads):
 
 
 LANDS, MANA = (2, 3), (4, 6)  # what a hand should have: lands, and mana towards the commander with those lands counted
+ENOUGH = 7  # lands in play, after which it can discard the rest
 PLENTY = 10  # sources of mana, after which more ramp can wait
 SPARE_LIFE = 5  # it keeps more than this when it pays life to transform its commander
 DEADLY = 10  # poison counters (rule 704.5c)
-THIN = 8  # cards in its library. It leaves that many when it draws, and makes no copies with fewer, as each exiles some
+THIN = 8  # cards in its library: it leaves that many when it draws
+COPIES_LEFT = 12  # cards in its library: with fewer it makes no copies, as each exiles some
+AWAY = re.compile(r"the owner of target |target [^.\n]*phases? out")  # bad for whoever controls it
+DRAWS = re.compile(r"whenever (?:you cast a creature spell|a(?:nother)? (?:nontoken )?creature you control enters)[^\n]*(?<!may )draw a card")
+WALKS = re.compile(r"(?:^|\n)\[?(?:\+\d+|0)\]?: add ([^.\n]*)")  # a loyalty ability that makes mana and costs no loyalty
+CASTING = re.compile(r"whenever (a player|an opponent) casts an? (\w+ )?spell([^\n]*?(?:that player|they lose|(?:that player|who) loses)[^\n]*)")  # hurts who does
 POISONS = re.compile(r"deals combat damage to a player, (?:they|that player) gets? that many poison counters")
 
 
@@ -670,7 +676,8 @@ class CopyCommander(Leads):
             if ready:
                 self.way = [], ready["object"]
             else:
-                makers = [(obj, adds) for obj in self._held() if (adds := self._mana_now(obj))]
+                walkers = [obj for obj, seen in self._seen(self.player) if "Planeswalker" in seen["types"] and obj.card]
+                makers = [(obj, adds) for obj in [*walkers, *self._held()] if (adds := self._mana_now(obj))]
                 for action, cost in wants:
                     if path := self._through_mana(action, cost, [*pool], sources, makers):
                         self.way = path, action["object"]
@@ -681,9 +688,11 @@ class CopyCommander(Leads):
         return [self.game.state.objects[id] for id in self.game.state.zone("hand", self.player)]
 
     def _mana_now(self, obj):
-        """The choices of mana that this card in hand would make on the turn that it is cast."""
+        """The choices of mana that this card in hand would make on the turn that it is cast, or this planeswalker when it is used."""
         face = obj.card.data["faces"][0]
         text = clean(face["oracleText"])
+        if obj.zone == "battlefield":  # a planeswalker that it hasn't used this turn
+            return roles.mana_made(found[1]) if obj.loyalty_turn != self.game.state.turn and (found := WALKS.search(text)) else []
         if "Creature" in face["types"] or "Land" in face["types"] or roles.COPIES.search(text) or "enters tapped" in text:
             return []
         return roles.ritual(face) or [mana for cost, adds, _, only in roles.mana_abilities(text) if not cost and not only and "{t}" in text for mana in adds]
@@ -691,7 +700,8 @@ class CopyCommander(Leads):
     def _through_mana(self, action, cost, pool, sources, makers, most=3):
         for obj, adds in makers:
             first = {"action": "cast", "object": obj.id, "face": 0, "player": self.player}
-            plan = self._plan(self._cost_of(obj.card.data["faces"][0]), pool, self._usable(first, sources))
+            cost_of_it = [] if obj.zone == "battlefield" else self._cost_of(obj.card.data["faces"][0])
+            plan = self._plan(cost_of_it, pool, self._usable(first, sources))
             if plan is None:
                 continue
             gone, left = {step["ability"]["object"] for step in plan["steps"]}, [*pool]
@@ -732,7 +742,7 @@ class CopyCommander(Leads):
     def _copies(self, text):
         """Whether these words could copy its commander now."""
         found = roles.COPIES.search(text)
-        return bool(found) and self._library() >= THIN and any((not found[1] or obj.mana_value <= int(found[1]))
+        return bool(found) and self._library() >= COPIES_LEFT and any((not found[1] or obj.mana_value <= int(found[1]))
                                    and not ("target" in found[0] and "shroud" in self.game.look(obj)["keywords"]) for obj in self._prizes())
 
     def _copiers(self):
@@ -799,7 +809,7 @@ class CopyCommander(Leads):
         if not ("triggered" if triggered else "activated") in found[1]:
             return False
         enters = triggered and face and roles.ENTERS.search(clean(face["oracleText"])) and obj.ability["ability"].startswith(card_key(face["name"]) + "-")
-        return bool(enters) or self._makes_a_copy(obj)
+        return bool(enters) and self._library() >= COPIES_LEFT or self._makes_a_copy(obj)
 
     def _to_double(self, text):
         state = self.game.state
@@ -816,6 +826,9 @@ class CopyCommander(Leads):
             if top.controller == self.player:
                 able = self._worth_doubling(self._does(data), top) and not (data.get("pay-with") and self._costs_its_commander(data))
                 return (5.5, not data.get("pay-with")) if able else NEVER
+        if data["action"] == "cast" and (AWAY.search(self._does(data)) and self._misfires(self._does(data)) or self._draws_too_much(data)
+                                         or self._costs_mana(self._does(data))):
+            return NEVER
         if data["action"] in ("cast", "activate") and not self._is_the_plan(data) and (not self._spares(data) or self._decks_itself(self._does(data))):
             return NEVER
         return super()._priority(data)
@@ -828,6 +841,22 @@ class CopyCommander(Leads):
         if re.search(r"draws? cards equal to", text):
             many = max((max(seen["power"], seen["toughness"]) for _, seen in self._creatures(self.player)), default=0)
         return self._library() - many < THIN
+
+    def _costs_mana(self, text):
+        """Whether all that it could sacrifice for this makes mana, which it needs for its commander first."""
+        if not self._home() or not re.search(r"as an additional cost [^.]*sacrifice a creature", text):
+            return False
+        others = [o for o, _ in self._creatures(self.player) if o.card and not o.card.commander]
+        return bool(others) and all(any(roles.mana_abilities(o.printed["oracleText"])) for o in others)
+
+    def _draws_too_much(self, data):
+        """Whether this is a creature that it can do without, as its own permanents draw for each, and its library is nearly gone."""
+        obj = self.game.state.objects[data["object"]]
+        if obj.card.commander or "Creature" not in obj.card.data["faces"][data["face"]]["types"]:
+            return False
+        engines = sum(bool(o.card and DRAWS.search(clean(o.printed["oracleText"]))) for o, _ in self._seen(self.player))
+        waiting = sum("Creature" in o.printed["types"] for id in self.game.state.zone("stack") if (o := self.game.state.objects[id]).card and o.controller == self.player)
+        return bool(engines) and self._library() - engines * (waiting + 1) < THIN
 
     def _is_the_plan(self, data):
         """Whether this casts its commander, makes mana for that, or copies it. Only that is worth mana that can be made once."""
@@ -844,7 +873,7 @@ class CopyCommander(Leads):
                 return -1 if obj.copies or obj.card.token or obj.card.commander else None  # a copy is gone by the end of the turn
             if roles.COPIES.search(text):
                 return order["copies"] if self._copies(text) else -1
-            return None
+            return order["mana-now"] if "loyalty" in data and text.startswith("add ") and obj in self._way()[0][:1] else None
         face = obj.card.data["faces"][data["face"]]
         spell = bool({"Instant", "Sorcery"} & set(face["types"]))
         if data.get("face-down"):
@@ -926,7 +955,28 @@ class CopyCommander(Leads):
             return 1.5 if self._copies(text) else 0
         if spell and roles.DOUBLES.search(text):
             return 1.2 if self._to_double(text) else 0
-        return 0 if self._harms_itself(face, text, spell) else super()._cast(data)
+        if self._harms_itself(face, text, spell) or CASTING.search(text) and "whenever a player" in text or not self._survives_casting(obj, face) \
+                or self._draws_too_much(data):
+            return 0
+        plays = [clean(play["text"]) for play in data.get("plays") or [] if play.get("modes") and play.get("text")]
+        return 0 if spell and plays and all(map(self._misfires, plays)) else super()._cast(data)
+
+    def _survives_casting(self, obj, face):
+        """Whether it lives through what is in play that hurts whoever casts a spell, with what it has on the stack already."""
+        state, toll = self.game.state, 0
+        own = [o for id in state.zone("stack") if (o := state.objects[id]).card and o.controller == self.player]
+        spells = [({*o.printed["types"]}, o.mana_value) for o in own] + [({*face["types"]}, obj.mana_value)]
+        for source, seen in self._seen():
+            found = CASTING.search(clean(source.printed["oracleText"])) if source.card else None
+            if not found or found[1] == "an opponent" and seen["controller"] == self.player:
+                continue
+            most, amount = re.search(r"mana value (\d+) or less", found[3]), re.search(r"(?:deals?|loses?) (\d+)", found[3])
+            before = state.players[self.player].spells - len(own)
+            for n, (types, value) in enumerate(spells, 1):
+                if found[2] == "noncreature " and "Creature" in types or most and value > int(most[1]):
+                    continue
+                toll += max(before, 0) + n if "cast this turn" in found[3] else int(amount[1]) if amount else seen["power"] or 0
+        return not toll or self._life() - toll > SPARE_LIFE
 
     def _harms_itself(self, face, text, spell):
         """Whether casting this for nothing would do its own side more harm than good. X is 0."""
@@ -942,7 +992,14 @@ class CopyCommander(Leads):
             return max(lost.values(), default=0) <= mine
         if "Aura" in face["subtypes"] and "enchant creature" in text:
             return roles.aim(text) < 0 and not self._best_harm(text) or roles.aim(text) > 0 and not self._creatures(self.player)
-        if roles.aim(now) >= 0 or "•" in now or re.search(r"up to \w+ (?:other )?target|any target|target (?:player|opponent|spell)", now):
+        return self._misfires(now)
+
+    def _misfires(self, now):
+        """Whether these words must hit a target, and its own side has the most to lose by it."""
+        stack = [self.game.state.objects[id] for id in self.game.state.zone("stack")]
+        if re.search(r"return target spell", now):
+            return not any(obj.card and obj.controller != self.player for obj in stack)
+        if roles.aim(now) >= 0 and not AWAY.search(now) or "•" in now or re.search(r"up to \w+ (?:other )?target|any target|target (?:player|opponent|spell)", now):
             return False
         mine = theirs = 0  # each thing that it must target, on whichever side has one
         for kind in re.findall(r"target (?:non\w+ )*(artifact|creature|enchantment|land|planeswalker|permanent)", now):
@@ -950,7 +1007,7 @@ class CopyCommander(Leads):
             others = [worth for own, worth in able if not own]
             theirs += max(others, default=0)
             mine += 0 if others else min((worth for own, worth in able if own), default=0)
-        return mine >= theirs and mine > 0
+        return mine >= theirs and mine > 0 or bool(AWAY.search(now)) and not theirs
 
     # --- What it chooses ---
 
@@ -963,14 +1020,18 @@ class CopyCommander(Leads):
         again = self.decision.prompt.startswith("New target for ") and bool(stack) and self._makes_a_copy(self.game.state.objects[stack[-1]])
         if again or roles.COPIES.search(self.text):
             obj = self.game.state.objects.get(data.get("object"))
-            return 100 if data.get("object") in prizes else -50 - (self.worth(obj) / 100 if obj else 0)
+            return (100 if self._library() >= COPIES_LEFT else -99) if data.get("object") in prizes else -50 - (self.worth(obj) / 100 if obj else 0)
+        obj = self.game.state.objects.get(data.get("object"))
+        if obj and obj.zone == "battlefield" and AWAY.search(self.text) and obj.id not in self.saving:
+            return self.worth(obj) * (-1 if self.game.look(obj)["controller"] == self.player else 1)
         return super()._target(data)
 
     def _modes(self, data):
         text = clean(data.get("text") or "")
         if not self.saving and roles.DOUBLES.search(text) and self._to_double(text):
             return 50 - len(data.get("modes", [])), False
-        return super()._modes(data)
+        gain, counters = super()._modes(data)
+        return gain - 50 * self._misfires(text), counters
 
     def _copy(self, data):
         """Its commander, or nothing."""
@@ -993,7 +1054,8 @@ class CopyCommander(Leads):
         obj = self.game.state.objects.get(data.get("object"))
         if obj is None:
             return super()._cost(data)
-        return super()._cost(data) - 1000 * bool(obj.card and obj.card.commander) - 20 * self._needed(obj)
+        land = obj.zone == "hand" and is_land(obj.card.data) and len(self._lands_in_play()) < ENOUGH
+        return super()._cost(data) - 1000 * bool(obj.card and obj.card.commander) - 20 * (land or self._needed(obj))
 
     def _discard(self, data):
         obj = self.game.state.objects[data["object"]]

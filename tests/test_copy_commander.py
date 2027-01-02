@@ -219,6 +219,28 @@ class EarlyTest(CopyCase):
         self.game.state.move(boss, "battlefield")
         self.assertIsNone(self.casts(courser))
 
+    def test_it_sacrifices_no_mana_before_its_commander_is_there(self):
+        boss = self.boss("command")
+        self.lands(3)
+        self.put(0, text=ROCK, pt=(0, 1), cost="{G}")
+        legacy = self.put(0, "Sorcery", cost="{1}{G}", zone="hand",
+                          text="As an additional cost to cast this spell, sacrifice a creature.\nDraw cards equal to the sacrificed creature's power.\nDraw two cards.")
+        self.assertIsNone(self.casts(legacy))
+        other = self.put(0, pt=(3, 3), cost="{3}")
+        self.assertIs(self.casts(legacy), legacy)
+        self.game.state.move(other, "exile")
+        self.game.state.move(boss, "battlefield")
+        self.assertIs(self.casts(legacy), legacy)
+
+    def test_it_keeps_lands_until_it_has_enough_for_its_commander(self):
+        self.boss("command")
+        self.lands(3)
+        land, other = self.hold(1, "beast-whisperer")
+        cost = [("", {"object": o.id}) for o in (land, other)]
+        self.assertEqual(self.ask("cost", *cost)["object"], other.id)
+        self.lands(5)
+        self.assertEqual(self.ask("cost", *cost)["object"], land.id)
+
     def test_it_discards_what_it_needs_least(self):
         self.boss("command")
         hand = self.hold(0, "twinflame", "arcane-signet", "beast-whisperer")
@@ -265,6 +287,72 @@ class FreeTest(CopyCase):
         self.assertIsNone(self.free(both))
         self.put(1, "Enchantment", cost="{3}")
         self.assertIs(self.free(both), both)
+
+    def test_a_wipe_must_gain_more_than_casting_its_commander_again_costs(self):
+        self.put(1, pt=(9, 9), cost="{9}"), self.put(1, pt=(4, 4), cost="{4}")
+        wipe = self.spell_of("Destroy all creatures.")
+        self.assertIsNone(self.free(wipe))
+        self.put(1, pt=(9, 9), cost="{9}")
+        self.assertIs(self.free(wipe), wipe)
+
+    def test_a_mode_that_would_hit_only_its_own_things(self):
+        self.put(0, "Artifact", cost="{1}")
+        harm, good = "Destroy target artifact", "Draw a card"
+        plays = [{"modes": [1], "text": harm, "cost": []}, {"modes": [2], "text": good, "cost": []}]
+        spell = self.spell_of(f"Choose one —\n• {harm}.\n• {good}.")
+        self.assertIsNone(self.free(spell, plays=plays[:1]))
+        self.assertIs(self.free(spell, plays=plays), spell)
+        self.assertEqual(self.ask("modes", *[("", p) for p in plays])["modes"], [2])
+
+    def test_nothing_that_hurts_whoever_casts_spells(self):
+        for text in ("Whenever a player casts a spell, if no mana was spent to cast that spell, Tester deals 5 damage to that player.",
+                     "Whenever a player casts a spell with mana value 3 or less, Tester deals 2 damage to that player.",
+                     "Whenever a player casts a spell, they lose 1 life for each spell they've cast this turn."):
+            self.assertIsNone(self.free(self.spell_of(text, "Enchantment")), text)
+
+    def test_it_stops_before_casting_kills_it(self):
+        self.put(1, "Enchantment", text="Whenever a player casts a spell, if no mana was spent to cast that spell, Tester deals 5 damage to that player.")
+        draw = self.spell_of("Draw two cards.")
+        self.assertIs(self.free(draw), draw)
+        self.game.state.players[0].life = 10
+        self.assertIsNone(self.free(draw))
+        self.game.state.players[0].life = 16
+        self.assertIs(self.free(draw), draw)
+        self.stack_own(2)
+        self.assertIsNone(self.free(draw))
+
+    def test_what_sends_a_permanent_away_is_for_an_opponent(self):
+        warp = "The owner of target permanent shuffles it into their library, then reveals the top card of their library."
+        for text in (warp, "Target creature phases out."):
+            spell = self.spell_of(text, "Instant")
+            self.assertIsNone(self.free(spell), text)
+            theirs = self.put(1, pt=(5, 5), cost="{5}")
+            self.assertIs(self.free(spell), spell, text)
+            own = [obj for obj, _ in self.bot._creatures(0)]
+            self.game.state.move(spell, "stack")
+            options = [("", {"object": o.id}) for o in (*own, theirs)]
+            self.assertEqual(self.ask("target", *options, prompt=f"Target 1 for {spell.printed['name']}")["object"], theirs.id, text)
+            self.game.state.move(theirs, "exile")
+
+    def test_it_returns_no_spell_of_its_own(self):
+        back = self.spell_of("Return target spell to its owner's hand.\nDraw a card.", "Instant")
+        self.stack_own(1)
+        self.assertIsNone(self.free(back))
+        self.spell("Draw a card.", player=1)
+        self.assertIs(self.free(back), back)
+
+    def test_no_creatures_that_would_draw_its_last_cards(self):
+        self.put(0, "Enchantment", text="Whenever you cast a creature spell, draw a card.")
+        bear = self.spell_of("", "Creature", pt=(4, 4))
+        for id in self.game.state.zone("library", 0)[9:]:
+            self.game.state.move(self.game.state.objects[id], "exile")
+        self.assertIs(self.free(bear), bear)
+        self.put(0, "Enchantment", text="Whenever a nontoken creature you control enters, if it doesn't have the same name as another creature you control, draw a card.")
+        self.assertIsNone(self.free(bear))
+
+    def stack_own(self, count):
+        for _ in range(count):
+            self.spell("Draw a card.", player=0)
 
     def test_601_2b_nothing_that_its_commander_would_be_sacrificed_for(self):
         legacy = self.spell_of("As an additional cost to cast this spell, sacrifice a creature.\nDraw cards equal to the sacrificed creature's power.")
@@ -423,9 +511,12 @@ class CopyTest(CopyCase):
         self.boss()
         twin = self.put(0, "Sorcery", text=TWIN, zone="hand")
         self.assertIs(self.casts(twin), twin)
-        for id in self.game.state.zone("library", 0)[7:]:
+        other = self.put(0, pt=(1, 1), cost="{1}")
+        for id in self.game.state.zone("library", 0)[9:]:
             self.game.state.move(self.game.state.objects[id], "exile")
         self.assertIsNone(self.casts(twin))
+        self.game.state.move(twin, "stack")
+        self.assertEqual(self.target(None, *[obj for obj, _ in self.bot._creatures(0)], prompt=f"Target 1 for {twin.printed['name']}"), other.id)  # if it must
         self.assertFalse(self.bot._can_copy_again())
 
 
@@ -545,7 +636,7 @@ class PlayedTest(Case):
     """The bot makes every choice of its own in the real engine, with cards of the real deck."""
     KEYS = [ETALI, "twinflame", "electroduplicate", "cursed-mirror", "orthion-hero-of-lavabrink", "jaxis-the-troublemaker", "rionya-fire-dancer", "seething-song",
             "generator-servant", "arcane-signet", "flare-of-duplication", "mountain", "sol-ring", "ruby-medallion", "dualcaster-mage", "goblin-anarchomancer",
-            "simian-spirit-guide", "tinder-wall", "hellkite-courser", "return-the-favor", "swiftfoot-boots", "forest", "beast-whisperer", "rishkars-expertise"]
+            "simian-spirit-guide", "tinder-wall", "hellkite-courser", "return-the-favor", "swiftfoot-boots", "forest", "domri-anarch-of-bolas"]
 
     def setUp(self):
         self.new_game(3, **MORE, **{key: REAL[key] for key in self.KEYS})
@@ -602,6 +693,14 @@ class PlayedTest(Case):
             obj.tapped = False
         self.assertEqual(self.main_phase(), [("cast", "Seething Song"), ("cast", "Etali, Primal Conqueror"), *[("cast", "Small")] * 3])
         self.assertEqual(self.small(), 3)
+
+    def test_a_planeswalker_makes_mana_for_its_commander_first(self):
+        self.etali()
+        self.board("domri-anarch-of-bolas", *["mountain"] * 6)
+        self.game.state.permanents()
+        next(o for o in self.game.state.permanents() if o.key.startswith("domri")).counters["loyalty"] = 4
+        self.board("arcane-signet", zone="hand")
+        self.assertEqual(self.main_phase()[:2], [("activate", "Domri, Anarch of Bolas"), ("cast", "Etali, Primal Conqueror")])
 
     def test_each_copy_card_makes_it_trigger_again(self):
         for key, mana, many in (("twinflame", 2, 1), ("electroduplicate", 3, 1), ("cursed-mirror", 3, 1)):
