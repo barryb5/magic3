@@ -38,7 +38,7 @@ Rule text shows only if you have saved the Comprehensive Rules as `reference/com
 | `magic3/parser/meanings.py` | Keywords that stand for a sentence the parser can read, such as persist |
 | `magic3/parser/things.py`, `costs.py`, `words.py`, `ability.py` | Noun phrases; costs; known words; writing the rules out |
 | `magic3/bot/roles.py`, `player.py` | What a card is for, from its text; how every bot attacks, blocks, reacts and chooses |
-| `magic3/bot/styles.py` | The seven playstyles: aggro, control, value, big-spells, tribal (ramps into a commander that attacks with its tribe), punisher (hurts everybody each turn, for a commander that feeds on it) and copy-commander (ramps into a commander and copies it for its enters trigger). A deck's file names its own as `playstyle` |
+| `magic3/bot/styles.py` | The six playstyles: aggro, control, value, big-spells, tribal (ramps into a commander that attacks with its tribe) and punisher (hurts everybody each turn, for a commander that feeds on it). A deck's file names its own as `playstyle` |
 | `magic3/server/` | A game that clients join over TCP, in JSON lines. `views.py` decides what each player may know: events not listed there aren't sent |
 | `magic3/server/games.py` | Playing several games between bots at once, recording them, noticing what is odd in one, and saving those games as replay files |
 | `magic3/server/league.py` | Which pod plays next when decks meet in every pod, and the leaderboard |
