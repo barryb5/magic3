@@ -91,6 +91,7 @@ class Ability:
         self.milled = False  # whether "those cards" are what the last instruction milled
         self.made = 0  # how many instructions made tokens
         self.itself = False  # whether "it" means the source when nothing else has been mentioned
+        self.notes_mana = None  # the name of an ability that asks whether it has added mana this turn
         self.picks_type = False  # whether an instruction had a creature type chosen
         self.limit = ""  # the cast-option that these targets need, or that does without them
         self.targets = ()  # the mode and slot of each group of targets so far
@@ -118,6 +119,8 @@ class Ability:
         self.changed = self.changed or changes
 
     def todo(self, lhs, line, reads=False):
+        if self.notes_mana and re.search(r"\(action add-mana(?:-of)?\)", line):
+            line += f" (source ?self) (ability {self.notes_mana})"
         self.write(lhs, [f"(assert (todo {line}))"], reads)
 
     def new_name(self):

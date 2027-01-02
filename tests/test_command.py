@@ -41,7 +41,7 @@ class CommandTest(unittest.TestCase):
 
     def test_archidekt_link(self):
         path = self.folder / "new" / "deck.json"
-        code, out, _ = self.run_command("https://archidekt.com/decks/28976564/apology_tour_deck", "-o", path)
+        code, out, _ = self.run_command("https://archidekt.com/decks/28976564/apology_tour_deck", "--bracket", 3, "-o", path)
         self.assertEqual(code, 0)
         deck = json.loads(path.read_text(encoding="utf-8"))
         self.assertEqual(deck["name"], "apology tour deck")
@@ -52,7 +52,7 @@ class CommandTest(unittest.TestCase):
     def test_text_file_is_named_after_the_file(self):
         source, path = self.folder / "goyf.txt", self.folder / "out.json"
         source.write_text("1 Tarmogoyf\n", encoding="utf-8")
-        self.assertEqual(self.run_command(source, "-o", path)[0], 0)
+        self.assertEqual(self.run_command(source, "--bracket", 3, "-o", path)[0], 0)
         self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["name"], "goyf")
 
     def test_problems_are_reported_without_writing_a_file(self):
@@ -63,7 +63,7 @@ class CommandTest(unittest.TestCase):
                                 ("https://archidekt.com/decks/1", "Deck not found"),
                                 (self.folder / "absent.txt", "absent.txt"),
                                 ("https://moxfield.com/decks/abc", "Copy for Moxfield"), ("https://example.com/decks/abc", "Archidekt")):
-            code, _, err = self.run_command(source, "-o", path)
+            code, _, err = self.run_command(source, "--bracket", 3, "-o", path)
             self.assertEqual(code, 1, source)
             self.assertIn(message, err)
             self.assertFalse(path.exists())

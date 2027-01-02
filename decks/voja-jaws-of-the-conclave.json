@@ -457,6 +457,7 @@
     }
   ],
   "playstyle": "tribal",
+  "bracket": 4,
   "cards": {
     "allosaurus-shepherd": {
       "oracleId": "98295bdc-db58-4e1f-ad4c-63092aea207e",

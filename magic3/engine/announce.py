@@ -220,7 +220,7 @@ def payments(game, action, cost, x=0, tapped=()):
     player, kept, helpers = game.state.players[action["player"]], _kept_plans(game, action["player"]), list(_helpers(game, action))
     if kept is not None and not helpers:  # then only what is tapped already decides which sources there are
         pool, ways = tuple(player.pool), []
-        gone = frozenset([id for id in (*tapped, action["object"] if action.get("tap") else None) if id in game.sources])
+        gone = frozenset([id for id in (*tapped, action["object"] if _is_busy(game, action) else None) if id in game.sources])
         for mana, life in readings:
             if game.can_pay_life(player.id, life):
                 if (key := (mana, pool, gone)) not in kept:
@@ -230,7 +230,7 @@ def payments(game, action, cost, x=0, tapped=()):
         return ways
     # A permanent that taps as part of the cost can't also tap to pay it.
     sources = {id: usable for id, abilities in game.sources.items()
-               if id not in tapped and not (action.get("tap") and id == action["object"])
+               if id not in tapped and not (id == action["object"] and _is_busy(game, action))
                and (usable := [a for a in abilities if _may_spend(game, a, action)])}
     for id, ability in helpers:
         if id not in tapped:
@@ -240,6 +240,11 @@ def payments(game, action, cost, x=0, tapped=()):
         if game.can_pay_life(player.id, life) and (plan := _plan(game, mana, player.pool, sources)) is not None:
             ways.append({**plan, "life": life, "poison": poison, "mana": [*mana]})
     return ways
+
+
+def _is_busy(game, action):
+    """Whether what this is about can't make mana for it: it taps as part of the cost, or is the card in hand that is being used."""
+    return action.get("tap") or any(ability.get("exile") for ability in game.sources.get(action["object"], ()))
 
 
 @functools.lru_cache(1_000)
@@ -402,9 +407,9 @@ def ways_to_pay(game, action, cost, objects, x=0):
     ways = payments(game, action, cost, x)
     if not objects or not ways:
         return ways
-    # An object that is tapped for a cost can't tap for mana too. Neither can a Treasure sacrificed for one, though most
+    # An object that is tapped for a cost can't tap for mana too. Neither can a Treasure sacrificed for one, or a card that is exiled for its mana, though most
     # permanents could tap for mana first. So these costs change what can be paid, and each choice for them is tried.
-    used_up = {id for id, abilities in game.sources.items() if any(a.get("sacrifice") for a in abilities)}
+    used_up = {id for id, abilities in game.sources.items() if any(a.get("sacrifice") or a.get("exile") for a in abilities)}
     tried = [c for c in objects if c.does == "tap" or used_up & set(c.options)]
     others = [c for c in objects if c not in tried]
     choices = [itertools.combinations(sorted(c.left(), key=lambda id: id in game.sources), max(c.missing(x), 0))

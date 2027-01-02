@@ -104,6 +104,11 @@ def _attacking_you(things, match):
     things.add("(and (eq {attacking} ?c) (eq {attacked} nil))")
 
 
+@after(r"(?:it's|~ is) blocking")
+def _blocked_by_it(things, match):
+    things.add("(member$ {id} (blocked-by ?self))")
+
+
 @after(r"you own")
 def _owned(things, match):
     things.add("(eq {owner} ?c)", owner="you")
@@ -348,6 +353,9 @@ def read_things(text):
     elif re.fullmatch(r"activated or triggered ability", text, re.I) and things.kind == "permanent":
         things.kind, things.affects, text = "stack-item", None, None
         things.tests.insert(0, "(eq {card} nil)")
+    elif re.fullmatch(r"instant spell, sorcery spell, activated ability, or triggered ability", text, re.I) and things.kind == "permanent":
+        things.kind, things.affects, text = "stack-item", None, None
+        things.tests.insert(0, "(or (eq {card} nil) (any-of (create$ Instant Sorcery) {types}))")
     elif re.fullmatch(r"spells?, activated ability, or triggered ability", text, re.I) and things.kind == "permanent":
         things.kind, things.affects, text = "stack-item", None, None
     elif re.fullmatch(r"spells? or abilit(?:y|ies)", text, re.I) and things.kind == "permanent":

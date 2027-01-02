@@ -42,6 +42,14 @@ class ArchidektTest(unittest.TestCase):
             ("commander", 1, "Ms. Bumbleflower"), ("main", 1, "Aetherspouts"), ("main", 2, "Island")])
         self.assertEqual(deck.skipped, 2)
 
+    def test_archidekt_sideboard_is_left_out_even_if_it_counts_as_part_of_the_deck(self):
+        def item(name, *categories):
+            return {"quantity": 2, "categories": list(categories), "companion": False, "card": {"uid": name, "oracleCard": {"name": name}}}
+        data = {"id": 1, "name": "d", "categories": [{"name": name, "includedInDeck": True} for name in ("Sideboard", "SIDEBOARD", "Ramp")],
+                "cards": [item("Opt", "Sideboard", "Ramp"), item("Ponder", "SIDEBOARD"), item("Sol Ring", "Ramp", "Sideboard"), item("Forest")]}
+        deck = parse_archidekt(data)
+        self.assertEqual(([entry.name for entry in deck.entries], deck.skipped), (["Sol Ring", "Forest"], 4))
+
     def test_entries_carry_the_scryfall_id(self):
         ids = {e.name: e.scryfall_id for e in parse_archidekt(ARCHIDEKT).entries}
         self.assertEqual(ids["Aetherspouts"], "b5cb6da6-d43b-4ad1-bb77-9eeb6d15240c")
@@ -354,7 +362,7 @@ class CommandLineTest(unittest.TestCase):
             source, saved = Path(folder) / "list.txt", Path(folder) / "deck.json"
             source.write_text("1 Tarmogoyf\n", encoding="utf-8")
             with contextlib.redirect_stdout(io.StringIO()) as printed:
-                self.assertEqual(main([str(source), "-o", str(saved)], transport, lambda seconds: None), 0)
+                self.assertEqual(main([str(source), "-o", str(saved), "--bracket", "3"], transport, lambda seconds: None), 0)
         self.assertRegex(printed.getvalue(), r"Rules for \d of \d card faces")
 
     def test_a_list_copied_from_moxfield_is_pasted(self):
@@ -365,8 +373,8 @@ class CommandLineTest(unittest.TestCase):
             for more, name in (([], "Tarmogoyf"), (["--name", "Goyf deck"], "Goyf deck")):
                 saved = Path(folder) / "deck.json"
                 with contextlib.redirect_stdout(io.StringIO()):
-                    self.assertEqual(main(["https://moxfield.com/decks/abc", "--paste", "-o", str(saved), *more], transport, lambda seconds: None,
-                                          paste=lambda: "1 Tarmogoyf (MM3) 1"), 0)
+                    self.assertEqual(main(["https://moxfield.com/decks/abc", "--paste", "--bracket", "3", "-o", str(saved), *more], transport,
+                                          lambda seconds: None, paste=lambda: "1 Tarmogoyf (MM3) 1"), 0)
                 deck = json.loads(saved.read_text(encoding="utf-8"))
                 self.assertEqual((deck["name"], deck["source"], deck["commanders"]), (name, "https://moxfield.com/decks/abc", ["tarmogoyf"]))
 

@@ -370,6 +370,7 @@
     }
   ],
   "playstyle": "punisher",
+  "bracket": 4,
   "cards": {
     "ankh-of-mishra": {
       "oracleId": "63c1eda1-3e6f-4e9c-adf3-a43164df98bb",

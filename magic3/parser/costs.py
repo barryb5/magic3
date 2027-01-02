@@ -37,6 +37,8 @@ def read_cost(writer, text):
             put("sacrifice", "TRUE")
         elif re.fullmatch(r"discard ~", part, re.I):
             put("discard", "TRUE")
+        elif re.fullmatch(r"exile ~ from your hand", part, re.I):
+            put("exile-from-hand", "TRUE")
         elif re.fullmatch(r"exile ~(?: from your graveyard)?", part, re.I):
             put("exile", "TRUE")
         elif re.fullmatch(r"exert ~", part, re.I):
