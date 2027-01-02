@@ -9,7 +9,7 @@ import threading
 
 from .messages import Rejected, encode
 
-PORT = 7465
+PORT = 8080  # of every server, the web pages included
 LONGEST = 64 * 1024  # bytes in a line from a client, which has little to say
 BACKLOG = 5000  # messages that a client may leave unread before it is cut off
 
@@ -67,11 +67,26 @@ class Connection:
         self.inbox.put((self, None))
 
 
+def listen(host, port):
+    """A socket that listens there, which fails if any other does. Windows would let one on 127.0.0.1 share its port with one on 0.0.0.0."""
+    if not hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+        return socket.create_server((host, port))
+    listening = socket.socket()
+    try:
+        listening.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        listening.bind((host, port))
+        listening.listen()
+    except OSError:
+        listening.close()
+        raise
+    return listening
+
+
 class Server:
     def __init__(self, table, host="127.0.0.1", port=PORT):
         self.table = table
         self.inbox = queue.Queue(BACKLOG)
-        self.socket = socket.create_server((host, port))
+        self.socket = listen(host, port)
         self.port = self.socket.getsockname()[1]
         self.connections = set()
 

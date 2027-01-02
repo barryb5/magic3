@@ -8,17 +8,20 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-PORT = 7466
+from .tcp import PORT, listen
+
 TWO_SIDED = {"transform", "modal_dfc", "reversible_card", "double_faced_token"}  # layouts with a picture for each side
 PAGES = {"/": "home.html", "/watch": "watch.html"}
 
 
 class WebServer(ThreadingHTTPServer):
     daemon_threads = True
-    allow_reuse_address = False  # on Windows it would let two servers share a port
 
     def __init__(self, games, host="127.0.0.1", port=PORT):
-        super().__init__((host, port), Handler)
+        super().__init__((host, port), Handler, bind_and_activate=False)
+        self.socket.close()  # it isn't bound yet, and `listen` makes one that shares its port with nobody
+        self.socket = listen(host, port)
+        self.server_address = self.socket.getsockname()
         self.games, self.port = games, self.server_address[1]
 
 

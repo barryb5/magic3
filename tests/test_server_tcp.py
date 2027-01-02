@@ -1,16 +1,23 @@
 """The server over a real network connection, and the text client."""
+import contextlib
+import errno
+import io
 import json
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import unittest
+from unittest import mock
 
 from magic3 import client as text
+from magic3.server import __main__ as command
 from magic3.server.messages import (CLIENT, SERVER, DecisionReply, DecisionRequest, Events, GameOver, Join, Joined, Look, Rejected, Snapshot,
                                     Waiting, decode, encode)
 from magic3.server.table import Table
-from magic3.server.tcp import LONGEST, Server
+from magic3.server.tcp import LONGEST, PORT, Server, listen
+from magic3.server.web import WebServer
 from tests.test_engine import deck
 from tests.test_server import Policy
 
@@ -270,6 +277,76 @@ class CommandTest(ServerCase):
                              timeout=60)
         self.assertEqual(run.returncode, 2)
         self.assertIn("one deck for everyone, or one for each", run.stderr)
+
+
+class PortTest(unittest.TestCase):
+    """Every kind of server uses one port, and says so if it can't have it. None of these tests listens on 8080."""
+    DECK = "decks/apology-tour-deck.json"
+    MODES = {"a game": [DECK, "--bots", "3"], "watching": [DECK, "--watch", "--games", "1"], "watching saved games": ["--watch"],
+             "a league": ["--league", "--players", "2", DECK, "decks/grix-dix.json"]}
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.replays = ["--replays", folder.name]
+
+    def refused(self, mode, problem, *options):
+        """The port that a server was to listen on, and what the command says when it can't."""
+        with mock.patch.object(command, "Server", side_effect=problem) as game, mock.patch.object(command, "WebServer", side_effect=problem) as web, \
+                mock.patch.object(sys, "stdout", io.TextIOWrapper(io.BytesIO())), self.assertRaises(SystemExit) as stopped:
+            command.main([*self.MODES[mode], *self.replays, *options])
+        (call,) = game.call_args_list + web.call_args_list
+        return call.args[2], stopped.exception.code
+
+    def test_every_server_and_the_client_use_8080(self):
+        self.assertEqual(PORT, 8080)
+        for mode in self.MODES:
+            for options, port in (((), 8080), (("--port", "0"), 0), (("--port", "81"), 81)):
+                with self.subTest(mode, port=port):
+                    self.assertEqual(self.refused(mode, OSError(errno.EADDRINUSE, "taken"), *options)[0], port)
+        with mock.patch.object(sys, "argv", ["client"]), mock.patch.object(sys, "stdout", io.TextIOWrapper(io.BytesIO())), \
+                mock.patch.object(text.socket, "create_connection", side_effect=OSError("nobody")) as connect, self.assertRaises(SystemExit):
+            text.main()
+        connect.assert_called_once_with(("127.0.0.1", 8080))
+
+    def test_the_help_names_the_port(self):
+        with contextlib.redirect_stdout(io.StringIO()) as said, self.assertRaises(SystemExit):
+            command.main(["--help"])
+        self.assertIn("default 8080", said.getvalue())
+
+    def test_a_port_in_use_stops_the_command_with_a_short_message(self):
+        with listen("127.0.0.1", 0) as holder:
+            port = holder.getsockname()[1]
+            for mode, options in self.MODES.items():
+                with self.subTest(mode):
+                    run = subprocess.run([sys.executable, "-m", "magic3.server", *options, *self.replays, "--port", str(port)],
+                                         capture_output=True, text=True, timeout=120)
+                    self.assertEqual((run.returncode, run.stderr), (1, f"Port {port} is in use. Stop what is using it, or pick another with --port.\n"))
+
+    def test_other_problems_are_not_called_a_port_in_use(self):
+        code = self.refused("watching saved games", PermissionError(errno.EACCES, "no access"))[1]  # Windows says this of some ports in use too
+        self.assertEqual(code, "Port 8080 is in use, or this computer doesn't allow it (no access). Pick another with --port.")
+        code = self.refused("watching saved games", OSError(errno.EADDRNOTAVAIL, "no such address"))[1]
+        self.assertIn("no such address", code)
+        self.assertNotIn("in use", code)
+
+    def test_no_two_servers_share_a_port(self):
+        kinds, hosts = (Server, WebServer), ("127.0.0.1", "0.0.0.0")
+        for first, second, host, other in ((a, b, c, d) for a in kinds for b in kinds for c in hosts for d in hosts):
+            with self.subTest(first=first.__name__, second=second.__name__, host=host, other=other):
+                holder = first(None, host, 0)
+                try:
+                    with self.assertRaises(OSError) as refused:
+                        second(None, other, holder.port).socket.close()
+                finally:
+                    holder.socket.close()
+                self.assertIn(refused.exception.errno, (errno.EADDRINUSE, errno.EACCES))
+
+    def test_it_listens_where_windows_option_is_unknown(self):
+        with mock.patch.object(socket, "SO_EXCLUSIVEADDRUSE", create=True):
+            del socket.SO_EXCLUSIVEADDRUSE
+            with listen("127.0.0.1", 0) as listening, socket.create_connection(listening.getsockname()):
+                listening.accept()[0].close()
 
 
 if __name__ == "__main__":
