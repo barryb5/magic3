@@ -7,6 +7,7 @@ show a leaderboard, which is saved as leaderboard.md with the replays. The bots 
 them, each with the playstyle its deck's file names.
 """
 import argparse
+import errno
 import json
 import os
 import random
@@ -21,7 +22,6 @@ from .games import LIMIT, Games, Recording, play_all
 from .league import League
 from .table import Table
 from .tcp import PORT, Server
-from .web import PORT as WEB_PORT
 from .web import WebServer, pictures, seat_names, token_pictures
 
 MOST = 40  # replays of a league to keep
@@ -34,7 +34,7 @@ def main(argv=None):
     parser.add_argument("--bots", type=int, default=0, help="how many of the seats bots fill, from the last")
     parser.add_argument("--seed", type=int, help="play this game again. Whoever knows it and the decks could work out every library")
     parser.add_argument("--host", default="127.0.0.1", help="the address to listen on. The default is for this computer only")
-    parser.add_argument("--port", type=int, help=f"default {PORT}, or {WEB_PORT} to watch")
+    parser.add_argument("--port", type=int, default=PORT, help=f"default {PORT}")
     parser.add_argument("--watch", action="store_true", help="bots play every seat, and you watch in a browser")
     parser.add_argument("--games", type=int, default=8, help="how many games to watch (default 8). The seed goes up by 1 for each")
     parser.add_argument("--league", action="store_true",
@@ -50,7 +50,7 @@ def main(argv=None):
         return league(parser, args)
     players = args.players or (len(args.deck) if len(args.deck) > 1 else 4)
     if args.watch and not args.deck:
-        return watch(Games([], args.replays), [], args.host, WEB_PORT if args.port is None else args.port, None)
+        return watch(Games([], args.replays), [], args.host, args.port, None)
     if len(args.deck) not in (1, players):
         parser.error("give one deck for everyone, or one for each")
     if players < 2 or not 0 <= args.bots <= players:
@@ -73,9 +73,9 @@ def main(argv=None):
         seed = random.randrange(1_000_000) if args.seed is None else args.seed
         shown = {"cards": pictures(decks), "tokens": token_pictures(decks)}
         games = Games([Recording(seat_names(decks), seed + n, shown) for n in range(args.games)], args.replays)
-        return watch(games, decks, args.host, WEB_PORT if args.port is None else args.port, missing, args.workers)
+        return watch(games, decks, args.host, args.port, missing, args.workers)
     table = Table(decks, args.seed, args.bots, missing)
-    server = Server(table, args.host, PORT if args.port is None else args.port)
+    server = start(Server, table, args.host, args.port)
     print(f"Waiting for {players - args.bots} of {players} players on {args.host}, port {server.port}.", flush=True)
     try:
         server.run()
@@ -86,8 +86,20 @@ def main(argv=None):
         print(f"Turn cycle {table.game.state.cycle}: {table.over.reason}")
 
 
+def start(kind, shown, host, port):
+    """A server of this kind. If it can't listen there, the command ends and says why."""
+    try:
+        return kind(shown, host, port)
+    except OSError as problem:
+        if problem.errno == errno.EADDRINUSE:
+            sys.exit(f"Port {port} is in use. Stop what is using it, or pick another with --port.")
+        if problem.errno == errno.EACCES:  # Windows says this of some ports in use, and of those it keeps for itself
+            sys.exit(f"Port {port} is in use, or this computer doesn't allow it ({problem.strerror}). Pick another with --port.")
+        sys.exit(f"Can't listen on {host}, port {port}: {problem.strerror or problem}")
+
+
 def serve(games, host, port):
-    server = WebServer(games, host, port)
+    server = start(WebServer, games, host, port)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     print(f"Watch at http://{host}:{server.port}  (Ctrl+C stops it)", flush=True)
 
@@ -106,7 +118,7 @@ def league(parser, args):
         parser.error(str(problem))
     shown = {key: {"cards": pictures([deck]), "tokens": token_pictures([deck])} for key, deck in decks.items()}
     games = Games([], args.replays, MOST, table)
-    serve(games, args.host, WEB_PORT if args.port is None else args.port)
+    serve(games, args.host, args.port)
     playing = []
     try:
         with play_all(games, [], missing, args.workers) as play:
