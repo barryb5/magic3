@@ -4,6 +4,7 @@
   "format": "commander",
   "source": "https://archidekt.com/decks/28976564",
   "playstyle": "value",
+  "bracket": 3,
   "commanders": [
     "ms-bumbleflower"
   ],
