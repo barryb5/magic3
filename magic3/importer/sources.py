@@ -21,7 +21,7 @@ class Decklist:
     name: str
     entries: list[Entry]
     source: str
-    skipped: int = 0  # cards listed but not in the deck, such as a maybeboard
+    skipped: int = 0  # cards listed but not in the deck, such as a maybeboard or sideboard
     warnings: list[str] = field(default_factory=list)
 
 
@@ -40,9 +40,10 @@ def parse_archidekt(data):
     categories = {c["name"]: c for c in data["categories"]}
     entries, skipped = [], 0
     for item in data["cards"]:
-        # Archidekt goes by the first category; the rest are only labels.
-        category = categories.get(item["categories"][0], {}) if item["categories"] else {}
-        if not category.get("includedInDeck", True):
+        # Archidekt goes by the first category; the rest are only labels. It may count a sideboard as part of the deck.
+        first = item["categories"][0] if item["categories"] else ""
+        category = categories.get(first, {})
+        if first.lower() == "sideboard" or not category.get("includedInDeck", True):
             skipped += item["quantity"]
             continue
         role = "companion" if item["companion"] else "commander" if category.get("isPremier") else "main"

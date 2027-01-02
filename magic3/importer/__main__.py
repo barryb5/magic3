@@ -1,7 +1,9 @@
-"""Import a deck:  python -m magic3.importer <Archidekt link or text file> [-o deck.json]
+"""Import a deck:  python -m magic3.importer <Archidekt link or text file> --bracket 3 [-o deck.json]
+
+A deck's bracket is needed the first time, and kept when it is imported again.
 
 Moxfield refuses programs, so copy the list on the deck's page (More, Download / Export, Copy for Moxfield), then:
-python -m magic3.importer <Moxfield link> --paste
+python -m magic3.importer <Moxfield link> --paste --bracket 3
 """
 import argparse
 import json
@@ -10,6 +12,7 @@ import time
 from pathlib import Path
 
 from ..bot.styles import STYLES
+from ..brackets import BRACKETS, bracket_of
 from ..engine.rules import describe_coverage
 from .deck import CardsNotFound, build_deck, card_key, check_deck, find_tokens
 from .scryfall import ApiError, Scryfall, http_json
@@ -50,10 +53,20 @@ def load_decklist(source, transport, paste=None):
 def with_playstyle(deck, style, before):
     """The deck with the playstyle asked for, or the one its file had before."""
     style = style or (before or {}).get("playstyle")
-    if not style:
-        return deck
+    return _with(deck, "playstyle", style) if style else deck
+
+
+def with_bracket(deck, bracket, before):
+    """The deck with the bracket asked for, or the one its file had before. Nothing else says what it is, so there must be one."""
+    bracket = bracket or bracket_of(before or {})
+    if not bracket:
+        raise DecklistError(f"The deck needs a bracket. Run this again with --bracket and a number from {BRACKETS[0]} to {BRACKETS[-1]}.")
+    return _with(deck, "bracket", bracket)
+
+
+def _with(deck, key, value):  # the cards are long, so they stay last
     cards = {"cards": deck["cards"]} if "cards" in deck else {}
-    return {**{k: v for k, v in deck.items() if k != "cards"}, "playstyle": style, **cards}
+    return {**{k: v for k, v in deck.items() if k != "cards"}, key: value, **cards}
 
 
 def main(argv=None, transport=http_json, sleep=time.sleep, paste=clipboard):
@@ -63,6 +76,8 @@ def main(argv=None, transport=http_json, sleep=time.sleep, paste=clipboard):
     parser.add_argument("--name", help="what to call the deck (default: its name there, or its commander's)")
     parser.add_argument("-o", "--output", type=Path, help="file to write (default: decks/<deck name>.json)")
     parser.add_argument("--playstyle", choices=sorted(STYLES), help="how bots should play it (default: as before, or for value)")
+    parser.add_argument("--bracket", type=int, choices=BRACKETS,
+                        help="its Commander bracket. Decks only meet others of the same one (default: as before; a new deck needs it)")
     args = parser.parse_args(argv)
     try:
         decklist = load_decklist(args.source, transport, paste if args.paste else None)
@@ -74,9 +89,9 @@ def main(argv=None, transport=http_json, sleep=time.sleep, paste=clipboard):
         if tokens := find_tokens(raw_cards, scryfall.fetch):
             deck["tokens"] = tokens
         path = args.output or Path("decks") / f"{card_key(deck['name']) or 'deck'}.json"
-        path.parent.mkdir(parents=True, exist_ok=True)
         before = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
-        deck = with_playstyle(deck, args.playstyle, before)
+        deck = with_bracket(with_playstyle(deck, args.playstyle, before), args.bracket, before)
+        path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(deck, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     except (ApiError, CardsNotFound, DecklistError, OSError, UnicodeDecodeError) as error:
         print(f"Import failed. {error}", file=sys.stderr)

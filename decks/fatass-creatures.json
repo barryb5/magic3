@@ -4,6 +4,7 @@
   "format": "commander",
   "source": "https://archidekt.com/decks/23616996",
   "playstyle": "aggro",
+  "bracket": 4,
   "commanders": [
     "mina-and-denn-wildborn"
   ],

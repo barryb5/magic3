@@ -1,9 +1,10 @@
 """Run a game that others join:  python -m magic3.server decks/apology-tour-deck.json --bots 3
 
-Give one deck for every seat, or one for each. The game starts once every seat is taken, by clients (python -m magic3.client) or by
-bots. With --watch, bots take every seat and web pages show several
-games, the most unusual first. With --league, every set of four of the decks plays in turn, without end, and the pages also show a
-leaderboard. The bots run with the engine's game in front of them, each with the playstyle its deck's file names.
+Give one deck for every seat, or one for each. Different decks only meet if their files give the same bracket. The game starts once every
+seat is taken, by clients (python -m magic3.client) or by bots. With --watch, bots take every seat and web pages show several
+games, the most unusual first. With --league, every set of four decks of the same bracket plays in turn, without end, and the pages also
+show a leaderboard, which is saved as leaderboard.md with the replays. The bots run with the engine's game in front of
+them, each with the playstyle its deck's file names.
 """
 import argparse
 import json
@@ -14,6 +15,7 @@ import threading
 import time
 from pathlib import Path
 
+from ..brackets import BracketError, check_brackets, check_one_bracket
 from ..engine.rules import describe_coverage
 from .games import LIMIT, Games, Recording, play_all
 from .league import League
@@ -25,7 +27,7 @@ from .web import WebServer, pictures, seat_names, token_pictures
 MOST = 40  # replays of a league to keep
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(prog="magic3.server", description=__doc__.split("\n\n")[1])
     parser.add_argument("deck", nargs="*", help="with --watch and no deck, only saved games are shown")
     parser.add_argument("--players", type=int, help="seats, if one deck is for all of them (default 4)")
@@ -36,11 +38,12 @@ def main():
     parser.add_argument("--watch", action="store_true", help="bots play every seat, and you watch in a browser")
     parser.add_argument("--games", type=int, default=8, help="how many games to watch (default 8). The seed goes up by 1 for each")
     parser.add_argument("--league", action="store_true",
-                        help="the decks play each other in every pod, until you stop it. With no deck, all in the folder decks")
+                        help="the decks play each other in every pod of their bracket, until you stop it. With no deck, all in the folder decks")
     parser.add_argument("--workers", type=int, help="how many games to play at once (default half of the processors)")
-    parser.add_argument("--replays", default="replays", metavar="FOLDER", help="where games in which something odd happened are saved")
+    parser.add_argument("--replays", default="replays", metavar="FOLDER",
+                        help="where games in which something odd happened are saved, and a league's results and leaderboard")
     parser.add_argument("--ignore-missing", action="store_true", help="play cards without rules as if they had no text")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     sys.stdout.reconfigure(errors="replace")
     args.workers = args.workers or max(1, (os.cpu_count() or 2) // 2)
     if args.league:
@@ -58,7 +61,12 @@ def main():
     for path in args.deck:
         with open(path, encoding="utf-8") as file:
             decks.append(json.load(file))
-        print(f"{path}:", *describe_coverage(decks[-1]), sep="\n")
+    try:
+        check_one_bracket(list(zip(args.deck, decks)))
+    except BracketError as problem:
+        parser.error(str(problem))
+    for path, deck in zip(args.deck, decks):
+        print(f"{path}:", *describe_coverage(deck), sep="\n")
     decks = decks if len(decks) > 1 else decks * players
     missing = "blank" if args.ignore_missing else "uncastable"
     if args.watch:
@@ -85,13 +93,17 @@ def serve(games, host, port):
 
 
 def league(parser, args):
-    """Plays pod after pod and serves the leaderboard, until this is stopped. Results are added to those of earlier runs."""
+    """Plays pod after pod of each bracket and serves the leaderboard, until this is stopped. Results are added to those of earlier runs."""
     paths, size = [Path(path) for path in args.deck] or sorted(Path("decks").glob("*.json")), args.players or 4
+    if size < 2:
+        parser.error("there must be two players or more")
     decks = {path.stem: json.loads(path.read_text(encoding="utf-8")) for path in paths}
-    if size < 2 or len(decks) < size:
-        parser.error(f"a league needs {max(size, 2)} different decks or more")
     missing = "blank" if args.ignore_missing else "uncastable"
-    table = League(decks, Path(args.replays) / "results.jsonl", size)
+    try:
+        check_brackets([(path, decks[path.stem]) for path in paths])
+        table = League(decks, Path(args.replays) / "results.jsonl", size)
+    except BracketError as problem:
+        parser.error(str(problem))
     shown = {key: {"cards": pictures([deck]), "tokens": token_pictures([deck])} for key, deck in decks.items()}
     games = Games([], args.replays, MOST, table)
     serve(games, args.host, WEB_PORT if args.port is None else args.port)
